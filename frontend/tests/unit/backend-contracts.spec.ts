@@ -55,8 +55,17 @@ function objectArray(value: unknown): JsonObject[] {
 }
 
 test("custom catalogue admission remains bounded with the complete model inventory", () => {
+  expect(() => decodeCustomCatalogue(responses.custom_catalogue)).not.toThrow();
   const catalogue = cloneObject(responses.custom_catalogue);
-  catalogue.excess = Array.from({ length: 100 }, () => "x".repeat(4096));
+  catalogue.excess = Array.from({ length: 100 }, () => Array(1024).fill(null));
+  expect(() => decodeCustomCatalogue(catalogue)).toThrow(/custom-effect catalogue must not exceed .* JSON values/);
+});
+
+test("custom catalogue admission independently enforces the byte budget", () => {
+  const catalogue = cloneObject(responses.custom_catalogue);
+  catalogue.models = { H617A: responses.custom_catalogue.models.H617A };
+  // Stay below the node and individual string caps while exceeding the byte cap.
+  catalogue.excess = Array.from({ length: 100 }, () => "x".repeat(16_384));
   expect(() => decodeCustomCatalogue(catalogue)).toThrow(/custom-effect catalogue must not exceed .* bytes/);
 });
 
@@ -135,6 +144,7 @@ test("canonical backend responses decode through the production validators", () 
   expect(isCompatibleEditorInfo(info)).toBe(true);
   const devices = decodeDevices(responses.devices);
   expect(devices.map((device) => device.model)).toEqual([
+    "H16B0",
     "H705A",
     "H60B2",
     "H60B0",

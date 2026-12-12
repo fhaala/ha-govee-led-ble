@@ -18,6 +18,7 @@ test("canonical backend catalogue decodes through the production catalogue valid
   expect(decoded.models.H6099.video_controls?.saturation_min).toBe(1);
   expect(decoded.models.H6199.video_controls?.saturation_min).toBe(0);
   expect(Object.keys(decoded.models)).toEqual([
+    "H16B0",
     "H1771",
     "H1A42",
     "H1A43",
@@ -210,9 +211,12 @@ test("catalogue model keys are dynamic and embedded models must agree", () => {
     "catalogue model H6199 is keyed as H6199 but declares H617A",
   );
 
-  const wrongTemplateModel = structuredClone(
-    backendContracts.responses.custom_catalogue,
-  );
+  const fullCatalogue = backendContracts.responses.custom_catalogue;
+  // Isolate the semantic mismatch from the independent full-inventory size budget.
+  const wrongTemplateModel = structuredClone({
+    ...fullCatalogue,
+    models: { H617A: fullCatalogue.models.H617A },
+  });
   const workshopTemplates: WorkshopTemplate[] = [
     {
       id: "protocol-fixture",
