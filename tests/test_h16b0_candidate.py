@@ -303,3 +303,23 @@ def test_h16b0_full_catalogue_packet_contract():
         adapter.require_profile_packet(frame("3305041600"), unknown)
     with pytest.raises(ValueError):
         adapter.require_profile_packet(frame("3305040100"), profile)
+
+
+def test_h16b0_native_scene_application_contract():
+    from custom_components.ha_govee_led_ble.effect_contracts import (
+        CapabilityWorkflow,
+        release_capabilities_for_model,
+        require_effect_route,
+    )
+
+    profile = device_profile("H16B0", 1, 3)
+    assert {cap.workflow for cap in release_capabilities_for_model("H16B0")} == {
+        CapabilityWorkflow.NATIVE_SCENES
+    }
+    assert require_effect_route("H16B0", CapabilityWorkflow.NATIVE_SCENES, profile=profile) == "H607C"
+    with pytest.raises(ValueError):
+        require_effect_route("H16B0", CapabilityWorkflow.NATIVE_SCENES, profile=device_profile("H16B0", 1, 1))
+    for workflow in CapabilityWorkflow:
+        if workflow is not CapabilityWorkflow.NATIVE_SCENES:
+            with pytest.raises(ValueError):
+                require_effect_route("H16B0", workflow, profile=profile)

@@ -648,3 +648,30 @@ async def test_set_scene_default_encodes_content_without_applying_to_the_device(
     )
 
     assert repository.get("entry-a", scene.scene_id, scene.effect_id) is None
+
+
+@pytest.mark.parametrize("code", [22, 10, 15996])
+async def test_h16b0_native_scene_application_reaches_coordinator(hass: HomeAssistant, code: int) -> None:
+    scene = next(item for item in SCENE_ENTRIES["H16B0"] if item.code == code)
+    coordinator = SimpleNamespace(
+        model="H16B0",
+        profile=device_profile("H16B0", 1, 3),
+        async_apply_native_scene=AsyncMock(),
+    )
+    entry = SimpleNamespace(entry_id="h16b0-entry", runtime_data=coordinator)
+    resolved, speed_index = await async_apply_scene(
+        hass,
+        entry,
+        scene_id=scene.scene_id,
+        effect_id=scene.effect_id,
+        speed_index=None,
+        user_id="admin",
+    )
+    assert resolved.entry == scene
+    assert speed_index is None
+    coordinator.async_apply_native_scene.assert_awaited_once_with(
+        resolved.key,
+        scene_entry=scene,
+        speed_index=None,
+        canonical_body=base64.b64decode(scene.param, validate=True) if scene.param else None,
+    )

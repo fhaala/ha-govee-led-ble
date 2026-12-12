@@ -687,6 +687,15 @@ _RELEASE_CAPABILITY_BASE: Final = (
 
 RELEASE_CAPABILITY_CONTRACT: Final = (
     *_RELEASE_CAPABILITY_BASE,
+    _capability(
+        "H16B0",
+        _W.NATIVE_SCENES,
+        "Scenes",
+        "scene_builtin",
+        _R.STUDIO_SCENE_APPLY,
+        _S.NATIVE_EFFECT_SELECTION,
+        _V.SELECTION_ONLY,
+    ),
     *(
         _capability(
             "H60B0",
