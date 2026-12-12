@@ -38,7 +38,11 @@ def load_runtime() -> tuple[Any, Any]:
 
 
 async def investigate(
-    report: dict[str, Any], controls: bool = False, inspect_mode: bool = False, inspect_segments: bool = False
+    report: dict[str, Any],
+    controls: bool = False,
+    inspect_mode: bool = False,
+    inspect_segments: bool = False,
+    test_rgb: bool = False,
 ) -> None:
     report["stage"] = "load_runtime"
     crypto, transport = load_runtime()
@@ -153,7 +157,7 @@ async def investigate(
 
             initial_power = await read(1, "initial_power")
             initial_brightness = await read(4, "initial_brightness")
-            if inspect_mode or inspect_segments:
+            if inspect_mode or inspect_segments or test_rgb:
                 report["stage"] = "mode_inspection"
                 report["mode_queries"] = []
                 # Candidate status selectors from status_query.ksy. This is
@@ -179,17 +183,16 @@ async def investigate(
                                 break
                     except TimeoutError:
                         entry["result"] = "no_matching_reply"
-            if inspect_segments:
-                report["stage"] = "segment_inspection"
-                report["segment_queries"] = []
+            async def read_segments() -> list[dict[str, Any]]:
+                pages: list[dict[str, Any]] = []
                 # Candidate read-only page requests from shared status_query.ksy.
                 # A nonempty reply is not proof of actual geometry: unused slots
                 # and out-of-range responses can be zero or repeat earlier data.
                 for group in range(1, 6):
                     while not received.empty():
                         received.get_nowait()
-                    entry = {"group": group}
-                    report["segment_queries"].append(entry)
+                    entry: dict[str, Any] = {"group": group}
+                    pages.append(entry)
                     entry["request"] = await send(0xAA, 0xA5, group)
                     try:
                         async with asyncio.timeout(3):
@@ -212,6 +215,102 @@ async def investigate(
                                 break
                     except TimeoutError:
                         entry["result"] = "no_matching_reply"
+                return pages
+
+            if inspect_segments or test_rgb:
+                report["stage"] = "segment_inspection"
+                report["segment_queries"] = await read_segments()
+
+            if test_rgb:
+                report["stage"] = "rgb_test"
+                blue = (100, 0, 0, 255)
+                red = (100, 255, 0, 0)
+                green = (100, 0, 255, 0)
+
+                def slots(pages: list[dict[str, Any]]) -> list[tuple[int, ...]] | None:
+                    if len(pages) != 5:
+                        return None
+                    records = []
+                    for page in pages:
+                        if not page.get("checksum_valid") or "candidate_slots" not in page:
+                            return None
+                        records.extend(
+                            (slot["brightness"], *slot["rgb"]) for slot in page["candidate_slots"]
+                        )
+                    if len(records) != 20 or records[17:] != [(0, 0, 0, 0)] * 3:
+                        return None
+                    return records[:17]
+
+                modes = report["mode_queries"]
+                if (
+                    initial_power != 1
+                    or initial_brightness != 100
+                    or not all(
+                        item.get("mode_reply_prefix", "").startswith("aa0515000000")
+                        for item in modes
+                    )
+                    or slots(report["segment_queries"]) != [blue] * 17
+                ):
+                    report["result"] = "requires_uniform_blue_rgb_at_100_percent_no_colour_writes"
+                    return
+
+                report["rgb_tests"] = []
+
+                async def paint(mask: int, rgb: tuple[int, int, int], label: str, expected: list[tuple[int, ...]]) -> bool:
+                    # Candidate common 33 05 15 01 layout. For bit 16, the
+                    # third mask octet is nonzero; three- and four-byte
+                    # masks with zero padding are indistinguishable here.
+                    payload = (
+                        bytes((0x33, 0x05, 0x15, 0x01, *rgb))
+                        + bytes(5)
+                        + mask.to_bytes(3, "little")
+                        + bytes(4)
+                    )
+                    packet = payload + bytes((transport.xor_checksum(payload),))
+                    test: dict[str, Any] = {"operation": label, "mask": hex(mask), "request": packet.hex()}
+                    report["rgb_tests"].append(test)
+                    await client.write_gatt_char(write_char, session.encode(packet), response=False)
+                    await asyncio.sleep(2)
+                    while not received.empty():
+                        reply = received.get_nowait()
+                        if len(reply) == 20 and transport.xor_checksum(reply) == 0 and reply[0] == 0x33:
+                            report["acknowledgements"].append(reply[:3].hex())
+                    pages = await read_segments()
+                    observed = slots(pages)
+                    test["pages"] = pages
+                    test["verified"] = observed == expected
+                    if observed is not None:
+                        test["changed_from_blue"] = [i for i, record in enumerate(observed, 1) if record != blue]
+                    return bool(test["verified"])
+
+                try:
+                    if await paint(0x10000, (255, 0, 0), "segment_17_red", [blue] * 16 + [red]):
+                        if await paint(0x1FFFF, (0, 255, 0), "all_17_green", [green] * 17):
+                            report["result"] = "rgb_verified_by_readback"
+                        else:
+                            report["result"] = "whole_rgb_readback_mismatch"
+                    else:
+                        report["result"] = "segment_17_readback_mismatch"
+                finally:
+                    report["stage"] = "rgb_restore"
+                    report["rgb_restoration"] = {}
+                    try:
+                        if client.is_connected and session.active:
+                            restored = await paint(0x1FFFF, (0, 0, 255), "restore_blue", [blue] * 17)
+                            final_power = await read(1, "final_power")
+                            final_brightness = await read(4, "final_brightness")
+                            report["rgb_restoration"].update(
+                                colour_verified=restored,
+                                power_verified=final_power == 1,
+                                brightness_verified=final_brightness == 100,
+                            )
+                        else:
+                            report["rgb_restoration"]["error"] = "connection_lost_restore_manually"
+                    except Exception as exc:
+                        report["rgb_restoration"]["error"] = type(exc).__name__
+                    report["rejected_frames"] = session.rejected_frames
+                return
+
             if not controls:
                 report["result"] = "completed"
                 report["rejected_frames"] = session.rejected_frames
@@ -279,10 +378,19 @@ def main() -> None:
     options.add_argument("--controls", action="store_true", help="Temporarily change power and brightness, then restore")
     options.add_argument("--inspect-mode", action="store_true", help="Read two candidate colour-mode status selectors")
     options.add_argument("--inspect-segments", action="store_true", help="Inspect candidate mode and segment pages")
+    options.add_argument("--test-rgb", action="store_true", help="Test candidate segment 17 and whole RGB, restore blue")
     args = parser.parse_args()
     report: dict[str, Any] = {"sku": "H16B0", "control_test": args.controls}
     try:
-        asyncio.run(investigate(report, controls=args.controls, inspect_mode=args.inspect_mode, inspect_segments=args.inspect_segments))
+        asyncio.run(
+            investigate(
+                report,
+                controls=args.controls,
+                inspect_mode=args.inspect_mode,
+                inspect_segments=args.inspect_segments,
+                test_rgb=args.test_rgb,
+            )
+        )
     except Exception as exc:
         # Never print backend exception text, which may contain unique identifiers.
         report["error"] = type(exc).__name__
