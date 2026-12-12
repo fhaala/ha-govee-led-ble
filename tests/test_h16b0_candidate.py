@@ -245,10 +245,14 @@ def test_h16b0_observed_scene_readback(prefix, code):
     assert parsed is not None and parsed.body.mode_body.scene_id == code
 
 
-def test_h16b0_sources_are_onoff_only_and_revision_gated():
+def test_h16b0_sources_have_observed_geometry_and_revision_gated():
     profile = H16B0_STATIC_CANDIDATE
     assert {source.key for source in profile.light_sources} == {"pole", "base"}
-    assert all(source.color_modes == {"onoff"} and not source.segments for source in profile.light_sources)
+    assert {source.key: source.segments for source in profile.light_sources} == {
+        "pole": tuple(range(1, 9)), "base": tuple(range(9, 18)),
+    }
+    assert not profile.supports_segment_brightness
+    assert not profile.supports_segment_color_temperature
     unknown = device_profile("H16B0", 1, 1)
     assert not unknown.boolean_controls
     with pytest.raises(ValueError):

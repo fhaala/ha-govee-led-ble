@@ -45,6 +45,8 @@ RIGHT = LightSource("right_bar", "right_bar_enabled", (6, 7, 8, 9, 10))
     [
         ("H6046", (1, 1), True, {ColorMode.RGB, ColorMode.COLOR_TEMP}),
         ("H6046", (None, None), False, {ColorMode.ONOFF}),
+        ("H16B0", (1, 3), True, {ColorMode.RGB}),
+        ("H16B0", (1, 1), False, {ColorMode.ONOFF}),
         ("H607C", (1, 1), True, {ColorMode.RGB}),
         ("H607C", (None, None), False, {ColorMode.ONOFF}),
         ("H60B2", (1, 1), True, {ColorMode.RGB, ColorMode.COLOR_TEMP}),
@@ -1165,3 +1167,12 @@ def test_source_availability_tracks_effective_profile(source_coordinator):
         boolean_controls=source_coordinator.profile.boolean_controls - {"left_bar_enabled"},
     )
     assert not source.available
+
+
+@pytest.mark.parametrize(("key", "mask"), [("pole", 0xFF), ("base", 0x1FF00)])
+def test_h16b0_source_rgb_mask_matches_owner_geometry(key, mask):
+    profile = device_profile("H16B0", 1, 3)
+    source = next(item for item in profile.light_sources if item.key == key)
+    packet = build_segment_color(source.segments, 255, 0, 0, "H16B0", profile=profile)
+    parsed = parse_static_write(packet, "H16B0", profile=profile)
+    assert parsed is not None and parsed.segment_mask == mask

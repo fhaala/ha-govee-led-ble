@@ -49,6 +49,7 @@ async def investigate(
     test_kelvin: bool = False,
     test_scenes: bool = False,
     map_sources: bool = False,
+    test_zone_values: bool = False,
     test_last_source: bool = False,
 ) -> None:
     report["stage"] = "load_runtime"
@@ -164,7 +165,7 @@ async def investigate(
 
             initial_power = await read(1, "initial_power")
             initial_brightness = await read(4, "initial_brightness")
-            if any((inspect_mode, inspect_segments, inspect_sources, test_sources, test_rgb, test_kelvin, test_scenes, map_sources, test_last_source)):
+            if any((inspect_mode, inspect_segments, inspect_sources, test_sources, test_rgb, test_kelvin, test_scenes, map_sources, test_last_source, test_zone_values)):
                 report["stage"] = "mode_inspection"
                 report["mode_queries"] = []
                 # Candidate status selectors from status_query.ksy. This is
@@ -266,7 +267,7 @@ async def investigate(
                     info["result"] = "no_matching_reply"
                 return info
 
-            if inspect_sources or test_sources or test_scenes or map_sources or test_last_source:
+            if inspect_sources or test_sources or test_scenes or map_sources or test_last_source or test_zone_values:
                 report["candidate_device_info"] = await read_device_info()
 
             if test_sources or test_last_source:
@@ -370,11 +371,11 @@ async def investigate(
                     report["rejected_frames"] = session.rejected_frames
                 return
 
-            if inspect_segments or inspect_sources or test_rgb or test_kelvin or test_scenes or map_sources:
+            if inspect_segments or inspect_sources or test_rgb or test_kelvin or test_scenes or map_sources or test_zone_values:
                 report["stage"] = "segment_inspection"
                 report["segment_queries"] = await read_segments()
 
-            if test_rgb or test_kelvin or test_scenes or map_sources:
+            if test_rgb or test_kelvin or test_scenes or map_sources or test_zone_values:
                 report["stage"] = "rgb_test"
                 blue = (100, 0, 0, 255)
                 red = (100, 255, 0, 0)
@@ -407,7 +408,7 @@ async def investigate(
                     report["result"] = "requires_uniform_blue_rgb_at_100_percent_no_colour_writes"
                     return
 
-                if (test_scenes or map_sources) and report["candidate_device_info"].get("reply_prefix") != "aa07086407":
+                if (test_scenes or map_sources or test_zone_values) and report["candidate_device_info"].get("reply_prefix") != "aa07086407":
                     report["result"] = "requires_both_sources_on_no_scene_writes"
                     return
 
@@ -593,8 +594,72 @@ async def investigate(
                     middle = len(indices) // 2
                     return await map_group(indices[:middle]) and await map_group(indices[middle:])
 
+                async def zone_values_write(label: str, body: bytes, expected: list[tuple[int, ...]]) -> bool:
+                    packet = body + bytes((transport.xor_checksum(body),))
+                    entry: dict[str, Any] = {"operation": label, "request": packet.hex()}
+                    report["zone_value_tests"].append(entry)
+                    await client.write_gatt_char(write_char, session.encode(packet), response=False)
+                    await asyncio.sleep(4)
+                    while not received.empty():
+                        reply = received.get_nowait()
+                        if len(reply) == 20 and transport.xor_checksum(reply) == 0 and reply[0] == 0x33:
+                            report["acknowledgements"].append(reply[:3].hex())
+                    entry["pages"] = await read_segments()
+                    entry["master_brightness"] = await read(4, label + "_master_brightness")
+                    entry["master_power"] = await read(1, label + "_master_power")
+                    entry["device_info"] = await read_device_info()
+                    entry["verified"] = (
+                        slots(entry["pages"]) == expected
+                        and entry["master_brightness"] == 100
+                        and entry["master_power"] == 1
+                        and entry["device_info"].get("reply_prefix") == "aa07086407"
+                    )
+                    return bool(entry["verified"])
+
+                async def test_mapped_values() -> None:
+                    report["zone_value_tests"] = []
+                    report["zone_value_results"] = {}
+                    for name, indices in (("pole", range(1, 9)), ("base", range(9, 18))):
+                        mask = sum(1 << (i - 1) for i in indices)
+                        def level_body(value: int) -> bytes:
+                            return bytes((0x33, 0x05, 0x15, 0x02, value)) + mask.to_bytes(3, "little") + bytes(11)
+                        changed = False
+                        restored = False
+                        try:
+                            print(f"Helligkeit: {name} 40%, anderer Bereich 100%. Beobachten.", file=sys.stderr, flush=True)
+                            changed = await zone_values_write(name + "_brightness_40", level_body(40), [
+                                (40, 0, 0, 255) if i in indices else blue for i in range(1, 18)
+                            ])
+                        finally:
+                            if client.is_connected and session.active:
+                                restored = await zone_values_write(name + "_brightness_restore", level_body(100), [blue] * 17)
+                        report["zone_value_results"][name + "_brightness"] = {"verified": changed, "restored": restored}
+                        if not restored:
+                            report["result"] = "zone_values_stopped_brightness_restoration_unconfirmed"
+                            return
+                        warm = bytes.fromhex("33051501ffffff0a8cffae54") + mask.to_bytes(3, "little") + bytes(4)
+                        print(f"Weisslicht: {name} warmweiss, anderer Bereich blau. Beobachten.", file=sys.stderr, flush=True)
+                        changed = False
+                        restored = False
+                        try:
+                            changed = await zone_values_write(name + "_kelvin_2700", warm, [
+                                (100, 255, 174, 84) if i in indices else blue for i in range(1, 18)
+                            ])
+                            report["zone_value_tests"][-1]["reported_kelvin"] = await read_kelvin()
+                        finally:
+                            if client.is_connected and session.active:
+                                restored = await paint(0x1FFFF, (0, 0, 255), name + "_kelvin_restore", [blue] * 17)
+                                restored = restored and await read_kelvin() == 0
+                        report["zone_value_results"][name + "_kelvin"] = {"verified": changed, "restored": restored}
+                        if not restored:
+                            report["result"] = "zone_values_stopped_kelvin_restoration_unconfirmed"
+                            return
+                    report["result"] = "zone_values_probed"
+
                 try:
-                    if map_sources:
+                    if test_zone_values:
+                        await test_mapped_values()
+                    elif map_sources:
                         report["stage"] = "source_mapping"
                         report["physical_mapping"] = {"column": [], "upper_ring": [], "lower_ring": []}
                         report["mapping_observations"] = []
@@ -729,6 +794,7 @@ def main() -> None:
     options.add_argument("--test-scenes", action="store_true", help="Opt-in Rainbow/Reading and Ocean candidate upload; restore blue")
     options.add_argument("--map-sources", action="store_true", help="Interactive physical segment mapping; restore blue")
     options.add_argument("--test-last-source", action="store_true", help="Opt-in last-source-off transition with master/zone restoration")
+    options.add_argument("--test-zone-values", action="store_true", help="Probe mapped pole/base brightness and Kelvin; restore blue")
     args = parser.parse_args()
     report: dict[str, Any] = {"sku": "H16B0", "control_test": args.controls}
     try:
@@ -744,6 +810,7 @@ def main() -> None:
                 test_kelvin=args.test_kelvin,
                 test_scenes=args.test_scenes,
                 map_sources=args.map_sources,
+                test_zone_values=args.test_zone_values,
                 test_last_source=args.test_last_source,
             )
         )

@@ -1866,8 +1866,9 @@ MODEL_PROFILES: dict[str, ModelProfile] = {
         supports_segment_writes=True,
         boolean_controls=frozenset({"pole_enabled", "base_enabled"}),
         light_sources=(
-            LightSource("pole", "pole_enabled", (), color_modes=frozenset({"onoff"})),
-            LightSource("base", "base_enabled", (), color_modes=frozenset({"onoff"})),
+            LightSource("pole", "pole_enabled", tuple(range(1, 9))),
+            # Both physical rings share the native base enable flag.
+            LightSource("base", "base_enabled", tuple(range(9, 18))),
         ),
         # Hardware: disabling the last enabled zone also clears master power.
         minimum_enabled_sources=0,
