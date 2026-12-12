@@ -178,13 +178,15 @@ class GoveeConfigFlow(ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             self._abort_if_unique_id_configured()
             return await self.async_step_effect_studio()
-        issue = MODEL_PROFILES[model].confirmation_issue
-        assert issue is not None
+        profile = MODEL_PROFILES[model]
+        feedback_url = profile.confirmation_url
+        if feedback_url is None:
+            issue = profile.confirmation_issue
+            assert issue is not None
+            feedback_url = f"https://github.com/teh-hippo/ha-govee-led-ble/issues/{issue}"
         return self.async_show_form(
             step_id="experimental",
-            description_placeholders={
-                "feedback_url": f"https://github.com/teh-hippo/ha-govee-led-ble/issues/{issue}",
-            },
+            description_placeholders={"feedback_url": feedback_url},
         )
 
     async def async_step_effect_studio(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:

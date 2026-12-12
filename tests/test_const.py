@@ -475,6 +475,7 @@ def test_support_quality_has_only_supported_and_experimental_states():
     assert {
         model for model, profile in MODEL_PROFILES.items() if profile.support_quality is SupportQuality.EXPERIMENTAL
     } == {
+        "H16B0",
         "H1A43",
         "H6053",
         "H6020",
@@ -745,7 +746,7 @@ def test_owner_confirmation_issues_are_exact_sku_and_cover_experimental_models()
         if profile.confirmation_issue is not None
     }
     assert all(
-        profile.confirmation_issue is not None
+        profile.confirmation_issue is not None or profile.confirmation_url is not None
         for profile in MODEL_PROFILES.values()
         if profile.support_quality is SupportQuality.EXPERIMENTAL
     )
@@ -1308,3 +1309,16 @@ def test_whole_device_mask_follows_segment_count_unless_overridden():
     assert replace(profile, segment_count=5).whole_device_mask == 0b11111
     assert MODEL_PROFILES["H600A"].whole_device_mask == 1
     assert replace(MODEL_PROFILES["H600A"], segment_count=3).whole_device_mask == 1
+
+
+def test_h16b0_fork_local_confirmation_and_pact_admission():
+    profile = MODEL_PROFILES["H16B0"]
+    assert profile.support_quality is SupportQuality.EXPERIMENTAL
+    assert profile.confirmation_issue is None
+    assert profile.confirmation_url == "https://github.com/fhaala/ha-govee-led-ble/blob/feature/h16b0-support/docs/h16b0-development.md"
+    assert device_profile("H16B0", 1, 3) == profile
+    for pact in ((None, None), (1, 1), (2, 1)):
+        unqualified = device_profile("H16B0", *pact)
+        assert unqualified.command_operations == frozenset()
+        assert not unqualified.supports_rgb
+        assert unqualified.confirmation_url == profile.confirmation_url

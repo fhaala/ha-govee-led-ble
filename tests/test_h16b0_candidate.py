@@ -7,18 +7,15 @@ tested 3301/3304 writes; restoring power on and 100% was independently read
 back. Only reply prefixes were captured, so padded replies below are
 synthetic schema fixtures, not complete hardware captures.
 
-Keep this profile unregistered until the exact-SKU support issue and scene
-catalogue check exist. The scalar baseline below deliberately denies colour and effects. The separate
-static candidate covers owner-confirmed RGB, 17 positions and Kelvin endpoints;
-no effect or relative-brightness capability is qualified.
+The scalar baseline below deliberately denies colour and effects. The registered
+fork-local experimental profile covers owner-confirmed RGB, 17 positions and
+Kelvin endpoints; no effect or relative-brightness capability is qualified.
 """
-
-from dataclasses import replace
 
 import pytest
 
 from custom_components.ha_govee_led_ble import generated_protocol_adapter as adapter
-from custom_components.ha_govee_led_ble.const import ModelProfile, ReadDomain, SupportQuality
+from custom_components.ha_govee_led_ble.const import ModelProfile, ReadDomain, SupportQuality, device_profile
 from custom_components.ha_govee_led_ble.transport import xor_checksum
 
 H16B0_CANDIDATE = ModelProfile(
@@ -122,23 +119,7 @@ def test_candidate_denies_unqualified_features():
 # The identical zero suffix in the observed 24/32-bit candidates means that
 # the precise wire width is not yet resolved. Reuse the 24-bit writer only
 # for masks inside the observed 17-position geometry.
-H16B0_STATIC_CANDIDATE = replace(
-    H16B0_CANDIDATE,
-    status_grammar="H16B0",
-    extended_static_grammar="H61F5",
-    command_operations=frozenset({"power", "brightness", "static"}),
-    read_domains=frozenset({ReadDomain.POWER, ReadDomain.BRIGHTNESS, ReadDomain.COLOUR_MODE, ReadDomain.SEGMENTS}),
-    supports_rgb=True,
-    supports_color_temperature=True,
-    color_temp_range=(2700, 6500),
-    static_readback_kelvin=True,
-    static_readback_zero_kelvin_is_rgb=True,
-    kelvin_verification_reads_colour_mode=True,
-    rgb_verification_reads_segments=True,
-    segment_count=17,
-    segment_group_size=4,
-    supports_segment_writes=True,
-)
+H16B0_STATIC_CANDIDATE = device_profile("H16B0", 1, 3)
 
 
 @pytest.mark.parametrize(

@@ -597,6 +597,8 @@ class ModelProfile:
     name: str
     support_quality: SupportQuality = SupportQuality.EXPERIMENTAL
     confirmation_issue: int | None = None
+    # Fork-local experimental confirmation without an upstream issue.
+    confirmation_url: str | None = None
     requires_legacy_encryption: bool = False
     allows_legacy_plaintext_marker: bool = False
     reconciles_marker_pact: bool = False
@@ -1829,6 +1831,36 @@ MODEL_PROFILES: dict[str, ModelProfile] = {
         music_params_require_activation=True,
         diy_requires_upload_ack=True,
         effect_readback="diy_code_only",
+    ),
+    "H16B0": ModelProfile(
+        "H16B0 Floor Lamp 3",
+        support_quality=SupportQuality.EXPERIMENTAL,
+        confirmation_url="https://github.com/fhaala/ha-govee-led-ble/blob/feature/h16b0-support/docs/h16b0-development.md",
+        command_grammar="H607C",
+        command_ack_grammar="H607C",
+        status_grammar="H16B0",
+        extended_static_grammar="H61F5",
+        command_operations=frozenset({"power", "brightness", "static"}),
+        profile_pact_dependent=True,
+        requires_qualified_identity=True,
+        requires_pact_confirmation=True,
+        confirms_pact_from_advertisement=True,
+        static_identity_fields=frozenset({"pact"}),
+        read_domains=frozenset(
+            {ReadDomain.POWER, ReadDomain.BRIGHTNESS, ReadDomain.COLOUR_MODE, ReadDomain.SEGMENTS}
+        ),
+        setup_required_read_domains=frozenset({ReadDomain.POWER, ReadDomain.BRIGHTNESS}),
+        supports_rgb=True,
+        supports_color_temperature=True,
+        color_temp_range=KELVIN_RANGE_2700_6500,
+        static_readback_kelvin=True,
+        static_readback_zero_kelvin_is_rgb=True,
+        rgb_verification_reads_segments=True,
+        kelvin_verification_reads_colour_mode=True,
+        segment_count=17,
+        segment_group_size=4,
+        supports_segment_writes=True,
+        effect_workflows=frozenset(),
     ),
     "H1771": ModelProfile(
         "H1771 Wallwash Table Lamp",
@@ -4763,6 +4795,7 @@ MODEL_REVISION_POLICY_REGISTRATIONS = (
     ModelRevisionPolicyRegistration("H8604", "h8604"),
     ModelRevisionPolicyRegistration("H6046", "standard_pacts"),
     ModelRevisionPolicyRegistration("H607C", "h607c"),
+    ModelRevisionPolicyRegistration("H16B0", "h16b0"),
     ModelRevisionPolicyRegistration("H6097", "standard_pacts"),
     ModelRevisionPolicyRegistration("H61E5", "standard_pacts"),
     ModelRevisionPolicyRegistration("H7020", "standard_pacts"),
@@ -4825,6 +4858,7 @@ _EFFECT_ACTIVATION_GRAMMARS = {
 MODE_COMMAND_GRAMMARS = WHOLE_BULB_GRAMMARS | {"H6046", "H6099", "H6199"}
 PERCENT_BRIGHTNESS_STATUS_GRAMMARS = frozenset(
     {
+        "H16B0",
         "H1771",
         "H60B0",
         "H600A",
@@ -5441,6 +5475,7 @@ def _basic_revision_profile(profile: ModelProfile) -> ModelProfile:
         profile.name,
         support_quality=profile.support_quality,
         confirmation_issue=profile.confirmation_issue,
+        confirmation_url=profile.confirmation_url,
         allows_legacy_plaintext_marker=profile.allows_legacy_plaintext_marker,
         reconciles_marker_pact=profile.reconciles_marker_pact,
         command_grammar=profile.command_grammar,
@@ -5906,6 +5941,14 @@ def _h7029_revision_policy(context: ModelRevisionContext) -> ModelProfile:
     return profile if (context.pact_type, context.pact_code) == (1, 1) else _basic_revision_profile(profile)
 
 
+def _h16b0_revision_policy(context: ModelRevisionContext) -> ModelProfile:
+    profile = get_profile(context.model)
+    if (context.pact_type, context.pact_code) == (1, 3):
+        return profile
+    # Keep read-only scalar bootstrap available; no unqualified control writes.
+    return replace(_basic_revision_profile(profile), command_operations=frozenset())
+
+
 def _h607c_revision_policy(context: ModelRevisionContext) -> ModelProfile:
     profile = get_profile(context.model)
     known = (context.pact_type, context.pact_code) in _STANDARD_PACTS or (
@@ -6220,6 +6263,7 @@ _MODEL_REVISION_POLICIES: Mapping[str, Callable[[ModelRevisionContext], ModelPro
     "standard_pacts": _standard_pacts_revision_policy,
     "h7029": _h7029_revision_policy,
     "h607c": _h607c_revision_policy,
+    "h16b0": _h16b0_revision_policy,
     "h60a1": _h60a1_revision_policy,
     "h60a6": _h60a6_revision_policy,
     "h61f5": _h61f5_revision_policy,

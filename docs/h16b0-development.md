@@ -1,0 +1,18 @@
+# H16B0 — fork-local experimental development
+
+This is a test-only device registration in fhaala/ha-govee-led-ble, branch feature/h16b0-support. No upstream issue or PR is associated with it. Record observations here; do not send feedback to the upstream project for this test.
+
+## Owner-observed hardware
+
+- Model H16B0 Floor Lamp 3, firmware 1.00.23, reported hardware 3.08.01 / 1.07.00 / 1.01.14.
+- Advertisement Govee_H16B0, manufacturer 0x8843, broadcast version 3, Pact 1/3; encrypted session V2 (AES-GCM).
+- Successful direct Mac BLE tests: power, 25/50/100% brightness, RGB full-device, independent position 17 (part of base), 2700 and 6500 K across all 17 positions. All restored by independent readback.
+- AA01/AA04/AA05/AAA5; five four-record pages, 17 logical positions. Extended mask 0x1FFFF, bit 16 selects position 17. Distinction between 24- and 32-bit mask width remains unresolved; the tested masks generate identical bytes with zero suffix.
+- No scene catalogue, effects, segment brightness or segment Kelvin writing enabled. Physical position mapping and other revisions remain unqualified. The full vendor Kelvin range is not claimed.
+- Only Pact 1/3 qualifies control operations. Unknown or conflicting identity must not grant writes. No change to encryption implementation.
+
+## Validation remaining
+
+Build generated protocol and frontend assets; run regression and integration tests. Then install only a fork-built copy in Home Assistant and test via ESPHome proxy. The Mac BLE results do not prove Home Assistant or proxy compatibility. The initial candidate uses the existing 24-bit extended static writer restricted to 17 positions. Full application validation is pending.
+
+No private addresses, serial numbers, or keys are recorded.

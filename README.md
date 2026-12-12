@@ -14,6 +14,7 @@ Connect over Bluetooth or ESPHome Bluetooth proxies, and create custom effects w
 | --- | --- |
 | **H1A42** | ✅ Supported |
 | **H1A43** | [🚧 Experimental](https://github.com/teh-hippo/ha-govee-led-ble/issues/835) |
+| **H16B0** | [🚧 Fork-local experimental](https://github.com/fhaala/ha-govee-led-ble/blob/feature/h16b0-support/docs/h16b0-development.md) |
 | **H1771** | ✅ Supported |
 | **H600A** | ✅ Supported |
 | **H601C** | ✅ Supported |
