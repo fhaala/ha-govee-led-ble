@@ -16,3 +16,9 @@ This is a test-only device registration in fhaala/ha-govee-led-ble, branch featu
 Build generated protocol and frontend assets; run regression and integration tests. Then install only a fork-built copy in Home Assistant and test via ESPHome proxy. The Mac BLE results do not prove Home Assistant or proxy compatibility. The initial candidate uses the existing 24-bit extended static writer restricted to 17 positions. Full application validation is pending.
 
 No private addresses, serial numbers, or keys are recorded.
+
+## Follow-up: independent sources and native scenes
+
+Owner confirmed installation in Home Assistant and RGB, white temperature and brightness control. Keep the existing release as a fallback. The follow-up must qualify pole/base segment mapping, native source enable flags and independent brightness/Kelvin before registering child entities. A read-only diagnostic flag `--inspect-sources` compares AA01, AA04, AA05, candidate AA42 and A5 pages for app-selected states. AA42 is a hypothesis from H60B0, not established on H16B0. Do not equate RGB black with a true off state.
+
+Refresh the exact-SKU catalogue using `uv run --no-sync python tools/ble/refresh_scene_catalogues.py H16B0` and inspect scene type, command version, selector, parameter format and observed AA05 replies before enabling any scene/effect workflow. No inferred H607C effect codec or scene code. No upstream writes or feedback.

@@ -42,6 +42,7 @@ async def investigate(
     controls: bool = False,
     inspect_mode: bool = False,
     inspect_segments: bool = False,
+    inspect_sources: bool = False,
     test_rgb: bool = False,
     test_kelvin: bool = False,
 ) -> None:
@@ -158,7 +159,7 @@ async def investigate(
 
             initial_power = await read(1, "initial_power")
             initial_brightness = await read(4, "initial_brightness")
-            if inspect_mode or inspect_segments or test_rgb or test_kelvin:
+            if inspect_mode or inspect_segments or inspect_sources or test_rgb or test_kelvin:
                 report["stage"] = "mode_inspection"
                 report["mode_queries"] = []
                 # Candidate status selectors from status_query.ksy. This is
@@ -218,7 +219,30 @@ async def investigate(
                         entry["result"] = "no_matching_reply"
                 return pages
 
-            if inspect_segments or test_rgb or test_kelvin:
+            if inspect_sources:
+                report["stage"] = "source_inspection"
+                # AA42 is a source-state query on H60B0. H16B0 support is
+                # unknown; never infer flags or issue source-control writes.
+                while not received.empty():
+                    received.get_nowait()
+                source_info: dict[str, Any] = {"request": await send(0xAA, 0x42)}
+                report["source_query"] = source_info
+                try:
+                    async with asyncio.timeout(5):
+                        while True:
+                            reply = await received.get()
+                            if reply[:2] != b"\xaa\x42":
+                                continue
+                            source_info["reply_length"] = len(reply)
+                            source_info["checksum_valid"] = len(reply) == 20 and transport.xor_checksum(reply) == 0
+                            if source_info["checksum_valid"]:
+                                source_info["reply_prefix"] = reply[:10].hex()
+                                source_info["remaining_tail_is_zero"] = not any(reply[10:19])
+                            break
+                except TimeoutError:
+                    source_info["result"] = "no_matching_reply"
+
+            if inspect_segments or inspect_sources or test_rgb or test_kelvin:
                 report["stage"] = "segment_inspection"
                 report["segment_queries"] = await read_segments()
 
@@ -433,6 +457,7 @@ def main() -> None:
     options.add_argument("--controls", action="store_true", help="Temporarily change power and brightness, then restore")
     options.add_argument("--inspect-mode", action="store_true", help="Read two candidate colour-mode status selectors")
     options.add_argument("--inspect-segments", action="store_true", help="Inspect candidate mode and segment pages")
+    options.add_argument("--inspect-sources", action="store_true", help="Read candidate AA42 source state, mode and segment pages")
     options.add_argument("--test-rgb", action="store_true", help="Test candidate segment 17 and whole RGB, restore blue")
     options.add_argument("--test-kelvin", action="store_true", help="Test 2700 and 6500 K, then restore uniform blue")
     args = parser.parse_args()
@@ -444,6 +469,7 @@ def main() -> None:
                 controls=args.controls,
                 inspect_mode=args.inspect_mode,
                 inspect_segments=args.inspect_segments,
+                inspect_sources=args.inspect_sources,
                 test_rgb=args.test_rgb,
                 test_kelvin=args.test_kelvin,
             )
