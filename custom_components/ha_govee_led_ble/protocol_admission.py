@@ -496,11 +496,15 @@ def _check_command_packet(frame: bytes, profile: ModelProfile) -> bool:
             if profile.command_operations is not None and sub_operation not in {"static", "static_colour"}:
                 operation = sub_operation
             if sub_operation == "music":
+                if not profile.music_modes or (
+                    profile.command_operations is not None and "music" not in profile.command_operations
+                ):
+                    raise ValueError(f"{profile.name} does not support music")
                 mode_id = (
                     detail.effect_id
                     if profile.command_grammar == "H6179"
                     else detail.mode_id
-                    if profile.command_grammar in {"H617A", "H7020"}
+                    if profile.command_grammar in {"H617A", "H7020", "H607C"}
                     else detail.mode
                 )
                 if (
