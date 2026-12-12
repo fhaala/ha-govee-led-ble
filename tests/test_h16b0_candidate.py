@@ -8,8 +8,12 @@ back. Only reply prefixes were captured, so padded replies below are
 synthetic schema fixtures, not complete hardware captures.
 
 Keep this profile unregistered until the exact-SKU support issue and scene
-catalogue check exist. No colour, segment or effect capability is qualified.
+catalogue check exist. The scalar baseline below deliberately denies colour and effects. The separate
+static candidate covers owner-confirmed RGB, 17 positions and Kelvin endpoints;
+no effect or relative-brightness capability is qualified.
 """
+
+from dataclasses import replace
 
 import pytest
 
@@ -113,3 +117,99 @@ def test_candidate_denies_unqualified_features():
     for packet in (frame("3305040100"), frame("aa0500")):
         with pytest.raises(ValueError):
             adapter.require_profile_packet(packet, H16B0_CANDIDATE)
+
+
+# The identical zero suffix in the observed 24/32-bit candidates means that
+# the precise wire width is not yet resolved. Reuse the 24-bit writer only
+# for masks inside the observed 17-position geometry.
+H16B0_STATIC_CANDIDATE = replace(
+    H16B0_CANDIDATE,
+    status_grammar="H16B0",
+    extended_static_grammar="H61F5",
+    command_operations=frozenset({"power", "brightness", "static"}),
+    read_domains=frozenset({ReadDomain.POWER, ReadDomain.BRIGHTNESS, ReadDomain.COLOUR_MODE, ReadDomain.SEGMENTS}),
+    supports_rgb=True,
+    supports_color_temperature=True,
+    color_temp_range=(2700, 6500),
+    static_readback_kelvin=True,
+    static_readback_zero_kelvin_is_rgb=True,
+    kelvin_verification_reads_colour_mode=True,
+    rgb_verification_reads_segments=True,
+    segment_count=17,
+    segment_group_size=4,
+    supports_segment_writes=True,
+)
+
+
+@pytest.mark.parametrize(
+    ("mask", "rgb", "wire"),
+    [
+        (0x10000, (255, 0, 0), "33051501ff0000000000000000000100000000dc"),
+        (0x1FFFF, (0, 255, 0), "3305150100ff000000000000ffff0100000000dc"),
+        (0x1FFFF, (0, 0, 255), "330515010000ff0000000000ffff0100000000dc"),
+    ],
+)
+def test_candidate_extended_rgb_matches_owner_capture(mask, rgb, wire):
+    profile = H16B0_STATIC_CANDIDATE
+    packet = adapter.build_segment_colour(mask, *rgb, "H16B0", profile=profile)
+    assert packet == bytes.fromhex(wire)
+    adapter.require_profile_packet(packet, profile)
+    parsed = adapter.parse_command_result(packet, "H16B0", profile=profile).parsed
+    assert parsed.body.sub_body.static_body.mask.bits == mask
+
+
+@pytest.mark.parametrize(
+    ("kelvin", "wire"),
+    [
+        (2700, "33051501ffffff0a8cffae54ffff01000000005f"),
+        (6500, "33051501ffffff1964fff9fbffff01000000005c"),
+    ],
+)
+def test_candidate_kelvin_matches_owner_capture(kelvin, wire):
+    profile = H16B0_STATIC_CANDIDATE
+    packet = adapter.build_colour_temperature(kelvin, 0x1FFFF, "H16B0", profile=profile)
+    assert packet == bytes.fromhex(wire)
+    adapter.require_profile_packet(packet, profile)
+
+
+@pytest.mark.parametrize(
+    ("wire", "group", "count", "rgb"),
+    [
+        ("aaa501640000ff640000ff640000ff640000ff0e", 1, 4, (0, 0, 255)),
+        ("aaa5046400ff006400ff006400ff006400ff000b", 4, 4, (0, 255, 0)),
+        ("aaa50564ff000000000000000000000000000091", 5, 1, (255, 0, 0)),
+        ("aaa50564ffae540000000000000000000000006b", 5, 1, (255, 174, 84)),
+        ("aaa50564fff9fb00000000000000000000000093", 5, 1, (255, 249, 251)),
+    ],
+)
+def test_candidate_observed_segment_pages(wire, group, count, rgb):
+    parsed = adapter.parse_status_result(
+        bytes.fromhex(wire), "H16B0", profile=H16B0_STATIC_CANDIDATE
+    ).parsed
+    assert parsed.body.group == group
+    assert len(parsed.body.segments) == count
+    for segment in parsed.body.segments:
+        assert segment.brightness == 100
+        assert (segment.colour.red, segment.colour.green, segment.colour.blue) == rgb
+
+
+@pytest.mark.parametrize(("prefix", "kelvin"), [("aa0515000000", 0), ("aa0515000a8c", 2700)])
+def test_candidate_observed_static_mode(prefix, kelvin):
+    parsed = adapter.parse_status_result(
+        frame(prefix), "H16B0", profile=H16B0_STATIC_CANDIDATE
+    ).parsed
+    assert parsed.body.mode_body.kelvin == kelvin
+
+
+def test_candidate_static_profile_denies_unqualified_operations():
+    profile = H16B0_STATIC_CANDIDATE
+    assert profile.whole_device_mask == 0x1FFFF
+    assert profile.segment_group_count == 5
+    assert not profile.supports_segment_brightness
+    assert not profile.supports_segment_color_temperature
+    assert not profile.supports_scenes
+    assert not profile.supports_custom_effects
+    with pytest.raises(ValueError):
+        adapter.require_profile_packet(frame("aaa506"), profile)
+    with pytest.raises(ValueError):
+        adapter.require_profile_packet(frame("3305040100"), profile)

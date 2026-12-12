@@ -470,6 +470,7 @@ H607cSceneBody = load_generated_class("h607c_scene_body", "H607cSceneBody")
 H607cCommandWrite = load_generated_class("h607c_command_write", "H607cCommandWrite")
 H607cControl = load_generated_class("h607c_control", "H607cControl")
 H607cStatusQuery = load_generated_class("h607c_status_query", "H607cStatusQuery")
+H16b0StatusReply = load_generated_class("h16b0_status_reply", "H16b0StatusReply")
 H607cStatusReply = load_generated_class("h607c_status_reply", "H607cStatusReply")
 H607cCommandAck = load_generated_class("h607c_command_ack", "H607cCommandAck")
 H607cMusicWrite = load_generated_class("h607c_music_write", "H607cMusicWrite")
@@ -512,6 +513,7 @@ _STATUS_ROOTS = {
     "H600A": ("h600a_status_reply", H600aStatusReply),
     "H6072": ("h6072_status_reply", H6072StatusReply),
     "H607C": ("h607c_status_reply", H607cStatusReply),
+    "H16B0": ("h16b0_status_reply", H16b0StatusReply),
     "H6046": ("h6046_status_reply", H6046StatusReply),
     "H6053": ("h6053_status_reply", H6053StatusReply),
     "H6053-legacy": ("h6053_legacy_status_reply", H6053LegacyStatusReply),
