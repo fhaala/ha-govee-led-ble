@@ -52,6 +52,7 @@ async def investigate(
     test_zone_values: bool = False,
     test_last_source: bool = False,
     test_music_selector: bool = False,
+    test_music_modes: bool = False,
 ) -> None:
     report["stage"] = "load_runtime"
     crypto, transport = load_runtime()
@@ -166,7 +167,7 @@ async def investigate(
 
             initial_power = await read(1, "initial_power")
             initial_brightness = await read(4, "initial_brightness")
-            if any((inspect_mode, inspect_segments, inspect_sources, test_sources, test_rgb, test_kelvin, test_scenes, map_sources, test_last_source, test_zone_values, test_music_selector)):
+            if any((inspect_mode, inspect_segments, inspect_sources, test_sources, test_rgb, test_kelvin, test_scenes, map_sources, test_last_source, test_zone_values, test_music_selector, test_music_modes)):
                 report["stage"] = "mode_inspection"
                 report["mode_queries"] = []
                 # Candidate status selectors from status_query.ksy. This is
@@ -192,7 +193,7 @@ async def investigate(
                                 break
                     except TimeoutError:
                         entry["result"] = "no_matching_reply"
-            if test_music_selector:
+            if test_music_selector or test_music_modes:
                 report["stage"] = "music_selector_test"
                 initial = report["mode_queries"]
                 prefixes = [item.get("mode_reply_prefix", "") for item in initial]
@@ -227,11 +228,11 @@ async def investigate(
                     except TimeoutError:
                         return None
 
-                async def set_sensitivity(value: int) -> bool:
+                async def set_music(value: int, code: int = 0x51, *, exact: bool = True) -> bool:
                     # Candidate H607C selector-only envelope; no A3 upload.
-                    body = bytes((0x33, 0x05, 0x13, 0x51, value)) + bytes(14)
+                    body = bytes((0x33, 0x05, 0x13, code, value)) + bytes(14)
                     packet = body + bytes((transport.xor_checksum(body),))
-                    entry: dict[str, Any] = {"sensitivity": value, "request": packet.hex()}
+                    entry: dict[str, Any] = {"mode_code": code, "sensitivity": value, "request": packet.hex()}
                     report["music_selector_tests"].append(entry)
                     await client.write_gatt_char(write_char, session.encode(packet), response=False)
                     await asyncio.sleep(3)
@@ -241,22 +242,36 @@ async def investigate(
                     entry["power"] = await read(1, "music_power")
                     entry["brightness"] = await read(4, "music_brightness")
                     entry["verified"] = (
-                        reply == expected and entry["power"] == initial_power
+                        (reply == expected if exact else reply is not None and reply[:5] == bytes((0xAA, 0x05, 0x13, code, value)))
+                        and entry["power"] == initial_power
                         and entry["brightness"] == initial_brightness
                     )
                     return bool(entry["verified"])
 
                 try:
-                    target = 60 if sensitivity != 60 else 28
-                    report["result"] = (
-                        "music_sensitivity_selector_verified" if await set_sensitivity(target)
-                        else "music_selector_readback_mismatch"
-                    )
+                    if test_music_modes:
+                        report["stage"] = "music_mode_switch_test"
+                        for name, code in (("Touching", 0x73), ("Hopping", 0x33)):
+                            print(f"Musikmodus {name} testen, optische Reaktion beobachten.", file=sys.stderr, flush=True)
+                            if not await set_music(sensitivity, code, exact=False):
+                                report["result"] = "music_mode_switch_readback_mismatch"
+                                break
+                            if not await set_music(sensitivity):
+                                report["result"] = "music_mode_return_readback_mismatch"
+                                break
+                        else:
+                            report["result"] = "music_mode_switch_selectors_verified"
+                    else:
+                        target = 60 if sensitivity != 60 else 28
+                        report["result"] = (
+                            "music_sensitivity_selector_verified" if await set_music(target)
+                            else "music_selector_readback_mismatch"
+                        )
                 finally:
                     report["restored"] = False
                     try:
                         if client.is_connected and session.active:
-                            report["restored"] = await set_sensitivity(sensitivity)
+                            report["restored"] = await set_music(sensitivity)
                     except Exception as exc:
                         report["restoration_error"] = type(exc).__name__
                     report["rejected_frames"] = session.rejected_frames
@@ -867,6 +882,7 @@ def main() -> None:
     options.add_argument("--test-last-source", action="store_true", help="Opt-in last-source-off transition with master/zone restoration")
     options.add_argument("--test-zone-values", action="store_true", help="Probe mapped pole/base brightness and Kelvin; restore blue")
     options.add_argument("--test-music-selector", action="store_true", help="Opt-in Luminous sensitivity-only probe, no palette upload; restore sensitivity")
+    options.add_argument("--test-music-modes", action="store_true", help="Opt-in selector-only Touching/Hopping switches from Luminous, restore original selector")
     args = parser.parse_args()
     report: dict[str, Any] = {"sku": "H16B0", "control_test": args.controls}
     try:
@@ -885,6 +901,7 @@ def main() -> None:
                 test_zone_values=args.test_zone_values,
                 test_last_source=args.test_last_source,
                 test_music_selector=args.test_music_selector,
+                test_music_modes=args.test_music_modes,
             )
         )
     except Exception as exc:
