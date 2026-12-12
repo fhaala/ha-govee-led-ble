@@ -319,13 +319,14 @@ def test_h16b0_native_scene_application_contract():
 
     profile = device_profile("H16B0", 1, 3)
     assert {cap.workflow for cap in release_capabilities_for_model("H16B0")} == {
-        CapabilityWorkflow.NATIVE_SCENES
+        CapabilityWorkflow.NATIVE_SCENES, CapabilityWorkflow.NATIVE_MUSIC
     }
     assert require_effect_route("H16B0", CapabilityWorkflow.NATIVE_SCENES, profile=profile) == "H607C"
+    assert require_effect_route("H16B0", CapabilityWorkflow.NATIVE_MUSIC, profile=profile) == "H607C"
     with pytest.raises(ValueError):
         require_effect_route("H16B0", CapabilityWorkflow.NATIVE_SCENES, profile=device_profile("H16B0", 1, 1))
     for workflow in CapabilityWorkflow:
-        if workflow is not CapabilityWorkflow.NATIVE_SCENES:
+        if workflow not in {CapabilityWorkflow.NATIVE_SCENES, CapabilityWorkflow.NATIVE_MUSIC}:
             with pytest.raises(ValueError):
                 require_effect_route("H16B0", workflow, profile=profile)
 
@@ -370,3 +371,42 @@ def test_h16b0_masked_kelvin_matches_owner_capture(mask, wire):
     adapter.require_profile_packet(packet, profile)
     with pytest.raises(ValueError):
         adapter.require_profile_packet(packet, device_profile("H16B0", 1, 1))
+
+
+@pytest.mark.parametrize(("slug", "code", "wire"), [
+    ("luminous", 0x51, "330513511c000000000000000000000000000068"),
+    ("touching", 0x73, "330513731c00000000000000000000000000004a"),
+    ("hopping", 0x33, "330513331c00000000000000000000000000000a"),
+])
+def test_h16b0_music_selector_only_matches_owner_capture(slug, code, wire):
+    from custom_components.ha_govee_led_ble.coordinator_status import ParsedMode, parse_color_mode
+    from custom_components.ha_govee_led_ble.music_commands import prepare_music_profile_writes
+
+    profile = device_profile("H16B0", 1, 3)
+    sequence = prepare_music_profile_writes("H16B0", slug, 28, None, False, {}, profile=profile)
+    assert sequence.body is None
+    packets = tuple(packet for packet, _ in sequence.writes)
+    assert packets == (adapter.build_power(True, "H16B0", profile=profile), bytes.fromhex(wire))
+    for packet in packets:
+        adapter.require_profile_packet(packet, profile)
+    result = adapter.parse_status_result(frame(f"aa0513{code:02x}1c08015dff110000"), "H16B0", profile=profile)
+    parsed = parse_color_mode(result.parsed, "H16B0", profile=profile)
+    assert parsed.mode is ParsedMode.MUSIC
+    assert parsed.music_mode == slug and parsed.music_sensitivity == 28
+    with pytest.raises(ValueError):
+        adapter.require_profile_packet(packets[-1], device_profile("H16B0", 1, 1))
+
+
+def test_h16b0_music_rejects_unqualified_selector_and_palette():
+    from custom_components.ha_govee_led_ble.music_commands import prepare_music_profile_writes
+    from custom_components.ha_govee_led_ble.transport import fragment_a3
+
+    profile = device_profile("H16B0", 1, 3)
+    assert profile.music_modes == ("luminous", "touching", "hopping")
+    for packet in (frame("330513821c"), frame("3305135164"), frame("330513511c01"),
+                   fragment_a3(0x41, bytes.fromhex("5101ff0000"))[0]):
+        with pytest.raises(ValueError):
+            adapter.require_profile_packet(packet, profile)
+    with pytest.raises(ValueError):
+        prepare_music_profile_writes("H16B0", "luminous", 28, None, False, {}, profile=profile,
+                                     palette=[(255, 0, 0)])

@@ -727,6 +727,8 @@ class ModelProfile:
     music_readback_ambiguous: bool = False
     music_readback_fields: frozenset[str] = frozenset()
     music_variants: tuple[MusicVariant, ...] = ()
+    # Proven native selectors can run without the companion upload of a shared grammar.
+    music_selector_only: bool = False
     music_upload_before_selector: bool = False
     music_requires_upload_ack: bool = False
     music_retry_after_upload: bool = True
@@ -1845,13 +1847,14 @@ MODEL_PROFILES: dict[str, ModelProfile] = {
         effect_grammar="H607C",
         native_effect_codec="h607c-zoned",
         extended_static_grammar="H61F5",
-        command_operations=frozenset({"power", "brightness", "static", "scene", "effect_upload"}),
+        command_operations=frozenset({"power", "brightness", "static", "scene", "effect_upload", "music"}),
         profile_pact_dependent=True,
         requires_qualified_identity=True,
         requires_pact_confirmation=True,
         confirms_pact_from_advertisement=True,
         static_identity_fields=frozenset({"pact"}),
         scene_identity_fields=frozenset({"pact"}),
+        effect_identity_fields=frozenset({"pact"}),
         read_domains=frozenset(
             {ReadDomain.POWER, ReadDomain.BRIGHTNESS, ReadDomain.COLOUR_MODE, ReadDomain.SEGMENTS}
         ),
@@ -1886,7 +1889,12 @@ MODEL_PROFILES: dict[str, ModelProfile] = {
         ),
         scene_requires_upload_ack=True,
         effect_retry_after_upload=False,
-        effect_workflows=frozenset({"native_scenes"}),
+        music_grammar="H607C",
+        music_modes=("luminous", "touching", "hopping"),
+        readback_music_modes=("luminous", "touching", "hopping", "paired"),
+        music_selector_only=True,
+        music_readback_fields=frozenset({"sensitivity"}),
+        effect_workflows=frozenset({"native_scenes", "native_music"}),
     ),
     "H1771": ModelProfile(
         "H1771 Wallwash Table Lamp",

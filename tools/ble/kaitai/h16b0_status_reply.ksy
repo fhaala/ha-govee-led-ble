@@ -5,6 +5,7 @@ meta:
   imports:
     - govee_segment_page
     - speculative/h607c_control
+    - speculative/h607c_music_write
 doc: |
   Owner-confirmed firmware 1.00.23, advertised Pact 1/3, AES-GCM V2.
   AA01 and AA04 have zero tails in the observed samples. AA05 mode 15
@@ -13,7 +14,9 @@ doc: |
   four-slot pages; the three unused final slots were zero in captures.
   AA07/08 carries a brightness byte and the observed master/pole/base flags.
   AA05 mode 04 carries the little-endian catalogue scene code (22, 10, 15996).
-  Physical mapping, other modes and other revisions remain unqualified.
+  AA05 mode 13 shares the observed H607C selector/sensitivity layout.
+  The remaining music bytes are opaque; no palette upload is qualified.
+  Other modes and revisions remain unqualified.
   XOR validation belongs to the runtime envelope.
 seq:
   - id: header
@@ -42,6 +45,7 @@ enums:
     0xa5: segments
   color_mode:
     0x04: scene
+    0x13: music
     0x15: static
   hardware_selector:
     8: device_info
@@ -88,6 +92,7 @@ types:
           cases:
             'color_mode::static': cm_static
             'color_mode::scene': cm_scene
+            'color_mode::music': h607c_music_write::music_selector
   cm_scene:
     seq:
       - id: scene_id

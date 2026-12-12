@@ -254,6 +254,9 @@ def canonical_music_template_id(model: str, template_id: str) -> str:
 
 def music_mode_has_parameter_write(model: str, code: int, *, profile: ModelProfile | None = None) -> bool:
     """Return whether the mode requires a companion parameter write."""
+    profile = get_profile(model) if profile is None else profile
+    if profile.music_selector_only:
+        return False
     protocol_model = _protocol_model(model, profile=profile)
     return protocol_model is not None and code in _MUSIC_PARAMETER_WRITE_CODES_BY_MODEL.get(protocol_model, ())
 

@@ -696,6 +696,15 @@ RELEASE_CAPABILITY_CONTRACT: Final = (
         _S.NATIVE_EFFECT_SELECTION,
         _V.SELECTION_ONLY,
     ),
+    _capability(
+        "H16B0",
+        _W.NATIVE_MUSIC,
+        "Music",
+        "music_profile",
+        _R.HOME_ASSISTANT_CONTROL,
+        _S.COORDINATOR_WRITER,
+        _V.SELECTION_ONLY,
+    ),
     *(
         _capability(
             "H60B0",

@@ -100,6 +100,16 @@ from .projector_templates import projector_templates
 from .protocol_core import H1ab2DiyBody, H607cDiyBody, H607cPaintBody
 
 MODEL_EFFECT_CATALOGUES: Final = {
+    "H16B0": ModelEffectCatalogue(
+        sku="H16B0",
+        painted_effects=(),
+        effects=(),
+        music_modes=_native_music_modes("H16B0"),
+        video_modes=(),
+        templates=tuple(_music_template("H16B0", mode) for mode in _native_music_modes("H16B0")),
+        workshop_templates=(),
+        advanced_create=False,
+    ),
     "H705A": ModelEffectCatalogue(
         sku="H705A",
         painted_addressing="physical_ic",

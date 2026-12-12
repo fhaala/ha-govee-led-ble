@@ -254,6 +254,11 @@ def _check_music_write_packet(frame: bytes, profile: ModelProfile) -> bool:
             slug = getattr(music.selector.mode_id, "name", None)
             if slug not in profile.music_modes:
                 raise ValueError("music mode selector is outside profile capabilities")
+            if profile.music_selector_only and (
+                not profile.music_sensitivity_min <= music.selector.sensitivity <= profile.music_sensitivity_max
+                or any(music.selector.unknown_tail)
+            ):
+                raise ValueError("music selector fields are outside profile capabilities")
             variant = music_variant(profile, int(music.selector.mode_id))
             if getattr(music.selector, "has_fixed_colour", 0) and (
                 not profile.supports_music_color or (variant is not None and not variant.supports_fixed_colour)
