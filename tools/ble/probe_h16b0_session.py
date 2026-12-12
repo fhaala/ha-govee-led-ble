@@ -195,11 +195,13 @@ async def investigate(report: dict[str, Any], controls: bool = False) -> None:
                     if not client.is_connected or not session.active:
                         report["restoration"]["error"] = "connection_lost_restore_manually"
                     else:
-                        restored_power = await change(1, initial_power, "restore_power")
-                        restored_brightness = await change(4, initial_brightness, "restore_brightness")
+                        await change(1, initial_power, "restore_power")
+                        await change(4, initial_brightness, "restore_brightness")
+                        final_power = await read(1, "final_power")
+                        final_brightness = await read(4, "final_brightness")
                         report["restoration"].update(
-                            power_verified=restored_power,
-                            brightness_verified=restored_brightness,
+                            power_verified=final_power == initial_power,
+                            brightness_verified=final_brightness == initial_brightness,
                         )
                 except Exception as exc:
                     report["restoration"]["error"] = type(exc).__name__
