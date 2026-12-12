@@ -383,6 +383,7 @@ async def test_authenticated_users_can_read_contracts(
     assert "drafts_per_owner" not in info["result"]["limits"]
     assert library["result"] == {"generation": 0, "items": []}
     assert set(catalogue["result"]["catalogue"]["models"]) == {
+        "H16B0",
         "H1771",
         "H6046",
         "H6053",
