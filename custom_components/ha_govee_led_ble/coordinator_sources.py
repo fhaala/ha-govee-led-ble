@@ -569,6 +569,29 @@ class SourceTurnOnTransaction:
                 ):
                     guard()
                     await coordinator.async_set_boolean_control(sibling.control, False)
+            if profile.source_enable_wakes_master:
+                guard()
+                await coordinator.async_set_boolean_control(source.control, True)
+                guard()
+                if not source_field_fresh(coordinator, "is_on") or coordinator.is_on is not True:
+                    if not await coordinator.refresh_state(RefreshRequest(on=True)):
+                        raise ValueError("The device did not confirm native source wake")
+                    guard()
+                if (
+                    coordinator.is_on is not True
+                    or not source_field_fresh(coordinator, "is_on")
+                    or "is_on" in coordinator._unconfirmed_state_fields
+                    or coordinator.boolean_control_state.get(source.control) is not True
+                    or not source_field_fresh(coordinator, f"boolean_{source.control}")
+                    or any(
+                        coordinator.boolean_control_state.get(sibling.control) is not False
+                        or not source_field_fresh(coordinator, f"boolean_{sibling.control}")
+                        for sibling in profile.light_sources
+                        if sibling.key != source.key
+                    )
+                ):
+                    raise ValueError("The device did not confirm isolated source wake")
+                return
             with self._track_write("is_on", guard, refresh_revision=True) as power_guard:
                 await coordinator.send_command(
                     build_power(True, coordinator.model, profile=profile), write_guard=power_guard

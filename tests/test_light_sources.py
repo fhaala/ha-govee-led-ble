@@ -1180,3 +1180,34 @@ def test_h16b0_source_static_masks_match_owner_geometry(key, mask):
     ):
         parsed = parse_static_write(packet, "H16B0", profile=profile)
         assert parsed is not None and parsed.segment_mask == mask
+
+
+@pytest.mark.parametrize(("key", "control", "sibling"), [
+    ("pole", "pole_enabled", "base_enabled"),
+    ("base", "base_enabled", "pole_enabled"),
+])
+async def test_h16b0_direct_source_wake_avoids_master_write(source_coordinator, key, control, sibling):
+    coordinator = source_coordinator
+    coordinator.model = "H16B0"
+    coordinator.profile = device_profile("H16B0", 1, 3)
+    coordinator.is_on = False
+    coordinator.boolean_control_state = {control: False, sibling: False}
+    coordinator.async_prepare_identity_gated_control = AsyncMock(return_value=None)
+
+    async def set_control(name, enabled):
+        coordinator.boolean_control_state[name] = enabled
+        coordinator.is_on = any(coordinator.boolean_control_state.values())
+
+    coordinator.async_set_boolean_control = AsyncMock(side_effect=set_control)
+    await GoveeBLESourceLight(coordinator, key).async_turn_on()
+    coordinator.async_set_boolean_control.assert_awaited_once_with(control, True)
+    coordinator.send_command.assert_not_awaited()
+    assert coordinator.is_on is True
+    assert coordinator.boolean_control_state == {control: True, sibling: False}
+    assert GoveeBLESourceLight(coordinator, key).is_on is True
+
+
+def test_h16b0_native_wake_is_revision_gated():
+    assert device_profile("H16B0", 1, 3).source_enable_wakes_master
+    assert not device_profile("H16B0", 1, 1).source_enable_wakes_master
+    assert not device_profile("H607C", 1, 1).source_enable_wakes_master

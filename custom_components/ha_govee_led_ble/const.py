@@ -662,6 +662,8 @@ class ModelProfile:
     supports_rgb: bool = False
     main_colour_sources: tuple[str, ...] = ()
     minimum_enabled_sources: int = 0
+    # Native source enable wakes master power without a separate master write.
+    source_enable_wakes_master: bool = False
     maximum_enabled_sources: int | None = None
     exclusive_source_groups: tuple[frozenset[str], ...] = ()
     supports_installation_direction: bool = False
@@ -1872,8 +1874,9 @@ MODEL_PROFILES: dict[str, ModelProfile] = {
             # Both physical rings share the native base enable flag.
             LightSource("base", "base_enabled", tuple(range(9, 18))),
         ),
-        # Hardware: disabling the last enabled zone also clears master power.
+        # Hardware: last zone off clears master; a native zone enable wakes it alone.
         minimum_enabled_sources=0,
+        source_enable_wakes_master=True,
         supports_scenes=True,
         scene_catalogue_sku="H16B0",
         # Only the 116 unique selectors in the owner-fetched catalogue.
