@@ -37,7 +37,7 @@ def load_runtime() -> tuple[Any, Any]:
     )
 
 
-async def investigate(report: dict[str, Any], controls: bool = False) -> None:
+async def investigate(report: dict[str, Any], controls: bool = False, inspect_mode: bool = False) -> None:
     report["stage"] = "load_runtime"
     crypto, transport = load_runtime()
     report["stage"] = "scan"
@@ -139,6 +139,7 @@ async def investigate(report: dict[str, Any], controls: bool = False) -> None:
                             if not result["checksum_valid"]:
                                 return None
                             result["reply_prefix"] = reply[:3].hex()
+                            result["tail_is_zero"] = not any(reply[3:19])
                             value = reply[2]
                             if value > (1 if domain == 1 else 100):
                                 result["result"] = "out_of_range"
@@ -150,6 +151,32 @@ async def investigate(report: dict[str, Any], controls: bool = False) -> None:
 
             initial_power = await read(1, "initial_power")
             initial_brightness = await read(4, "initial_brightness")
+            if inspect_mode:
+                report["stage"] = "mode_inspection"
+                report["mode_queries"] = []
+                # Candidate status selectors from status_query.ksy. This is
+                # intentionally not a colour write or a declared capability.
+                for selector in (0, 1):
+                    while not received.empty():
+                        received.get_nowait()
+                    entry: dict[str, Any] = {"selector": selector}
+                    report["mode_queries"].append(entry)
+                    entry["request"] = await send(0xAA, 0x05, selector)
+                    try:
+                        async with asyncio.timeout(5):
+                            while True:
+                                reply = await received.get()
+                                if reply[:2] != b"\xaa\x05":
+                                    continue
+                                entry["reply_length"] = len(reply)
+                                entry["checksum_valid"] = len(reply) == 20 and transport.xor_checksum(reply) == 0
+                                if entry["checksum_valid"]:
+                                    # Only a light-mode prefix, never identity or crypto replies.
+                                    entry["mode_reply_prefix"] = reply[:12].hex()
+                                    entry["tail_is_zero"] = not any(reply[12:19])
+                                break
+                    except TimeoutError:
+                        entry["result"] = "no_matching_reply"
             if not controls:
                 report["result"] = "completed"
                 report["rejected_frames"] = session.rejected_frames
@@ -213,11 +240,13 @@ async def investigate(report: dict[str, Any], controls: bool = False) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--controls", action="store_true", help="Temporarily change power and brightness, then restore")
+    options = parser.add_mutually_exclusive_group()
+    options.add_argument("--controls", action="store_true", help="Temporarily change power and brightness, then restore")
+    options.add_argument("--inspect-mode", action="store_true", help="Read two candidate colour-mode status selectors")
     args = parser.parse_args()
     report: dict[str, Any] = {"sku": "H16B0", "control_test": args.controls}
     try:
-        asyncio.run(investigate(report, controls=args.controls))
+        asyncio.run(investigate(report, controls=args.controls, inspect_mode=args.inspect_mode))
     except Exception as exc:
         # Never print backend exception text, which may contain unique identifiers.
         report["error"] = type(exc).__name__
