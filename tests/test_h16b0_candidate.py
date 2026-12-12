@@ -203,3 +203,48 @@ def test_registered_h16b0_brightness_status_contract(prefix, percent):
     ).parsed
     assert parsed is not None
     assert parsed.body.percent == percent
+
+
+@pytest.mark.parametrize(("control", "enabled", "wire"), [
+    ("pole_enabled", False, "3330000000000000000000000000000000000003"),
+    ("pole_enabled", True, "3330000100000000000000000000000000000002"),
+    ("base_enabled", False, "3330010000000000000000000000000000000002"),
+    ("base_enabled", True, "3330010100000000000000000000000000000003"),
+])
+def test_registered_h16b0_source_writes(control, enabled, wire):
+    profile = H16B0_STATIC_CANDIDATE
+    packet = adapter.build_boolean_control(control, enabled, "H16B0", profile=profile)
+    assert packet == bytes.fromhex(wire)
+    adapter.require_profile_packet(packet, profile)
+    query = adapter.build_boolean_control_query(control, "H16B0", profile=profile)
+    assert query == frame("aa0708")
+    adapter.require_profile_packet(query, profile)
+
+
+@pytest.mark.parametrize(("flags", "pole", "base"), [(7, True, True), (5, False, True), (3, True, False)])
+def test_registered_h16b0_source_readback(flags, pole, base):
+    profile = H16B0_STATIC_CANDIDATE
+    result = adapter.parse_status_result(frame(f"aa070864{flags:02x}"), "H16B0", profile=profile)
+    assert result.parsed is not None and result.parsed.is_device_info
+    assert adapter.parse_boolean_control(result.parsed, "H16B0", profile=profile) == {
+        "pole_enabled": pole, "base_enabled": base,
+    }
+    notification = adapter.parse_zone_notification(frame(f"ee3001{flags:02x}"), profile).parsed
+    assert notification is not None
+    assert notification.is_on and notification.pole_enabled is pole and notification.base_enabled is base
+
+
+@pytest.mark.parametrize(("prefix", "code"), [("aa05041600", 22), ("aa05040a00", 10), ("aa05047c3e", 15996)])
+def test_h16b0_observed_scene_readback(prefix, code):
+    parsed = adapter.parse_status_result(frame(prefix), "H16B0", profile=H16B0_STATIC_CANDIDATE).parsed
+    assert parsed is not None and parsed.body.mode_body.scene_id == code
+
+
+def test_h16b0_sources_are_onoff_only_and_revision_gated():
+    profile = H16B0_STATIC_CANDIDATE
+    assert {source.key for source in profile.light_sources} == {"pole", "base"}
+    assert all(source.color_modes == {"onoff"} and not source.segments for source in profile.light_sources)
+    unknown = device_profile("H16B0", 1, 1)
+    assert not unknown.boolean_controls
+    with pytest.raises(ValueError):
+        adapter.require_profile_packet(frame("33300000"), unknown)

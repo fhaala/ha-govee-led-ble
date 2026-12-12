@@ -1839,6 +1839,7 @@ MODEL_PROFILES: dict[str, ModelProfile] = {
         command_grammar="H607C",
         command_ack_grammar="H607C",
         status_grammar="H16B0",
+        setting_grammar="H607C",
         extended_static_grammar="H61F5",
         command_operations=frozenset({"power", "brightness", "static"}),
         profile_pact_dependent=True,
@@ -1860,6 +1861,14 @@ MODEL_PROFILES: dict[str, ModelProfile] = {
         segment_count=17,
         segment_group_size=4,
         supports_segment_writes=True,
+        boolean_controls=frozenset({"pole_enabled", "base_enabled"}),
+        light_sources=(
+            LightSource("pole", "pole_enabled", (), color_modes=frozenset({"onoff"})),
+            LightSource("base", "base_enabled", (), color_modes=frozenset({"onoff"})),
+        ),
+        # The final-zone-off transition is not yet qualified. Use master power
+        # for switching the entire lamp off until that transition is tested.
+        minimum_enabled_sources=1,
         effect_workflows=frozenset(),
     ),
     "H1771": ModelProfile(
