@@ -289,8 +289,10 @@ async def investigate(
                         "expected_flags": expected, "request": packet.hex(), "notifications": [],
                     }
                     report["source_tests"].append(entry)
+                    if test_last_source:
+                        print(f"{'Saeule' if zone == 0 else 'Sockel'} {'AN' if enabled else 'AUS'}: Saeule, oberen und unteren Ring beobachten.", file=sys.stderr, flush=True)
                     await client.write_gatt_char(write_char, session.encode(packet), response=False)
-                    await asyncio.sleep(3)
+                    await asyncio.sleep(5 if test_last_source else 3)
                     while not received.empty():
                         reply = received.get_nowait()
                         if len(reply) == 20 and transport.xor_checksum(reply) == 0:
@@ -335,6 +337,8 @@ async def investigate(
                                 report["restored_master_power"] = await read(1, "restored_master_power")
                             report["source_restoration"] = await read_device_info()
                             report["restored"] = report["source_restoration"].get("reply_prefix") == "aa07086407"
+                            if test_last_source:
+                                report["restored"] = report["restored"] and report["restored_master_power"] == 1
                         else:
                             report["restored"] = False
                     except Exception as exc:
@@ -528,21 +532,39 @@ async def investigate(
 
                 async def map_group(indices: list[int]) -> bool:
                     mask = sum(1 << (i - 1) for i in indices)
+                    label = f"{indices[0]}-{indices[-1]}"
+                    print(f"Beobachte jetzt Segmente {label}: Wo erscheint ROT?", file=sys.stderr, flush=True)
                     if not await paint(mask, (255, 0, 0), f"map_{indices[0]}_{indices[-1]}", [red if i in indices else blue for i in range(1, 18)]):
                         return False
-                    print(f"Segmente {indices}: Wo leuchtet ROT? [s] Saeule, [f] Fuss, [m] beide, [a] Abbruch", file=sys.stderr, flush=True)
-                    while True:
-                        answer = (await asyncio.to_thread(input)).strip().lower()
-                        if answer in {"s", "f", "m", "a"}:
-                            break
-                        print("Bitte s, f, m oder a eingeben.", file=sys.stderr, flush=True)
-                    report["mapping_observations"].append({"segments": indices, "observed": answer})
+                    await asyncio.sleep(3)
+                    # Restore before waiting for human input. A disconnect
+                    # during the prompt should not leave a mixed palette.
                     if not await paint(mask, (0, 0, 255), f"restore_{indices[0]}_{indices[-1]}", [blue] * 17):
                         return False
-                    if answer in {"s", "f"}:
-                        report["source_mapping"]["pole" if answer == "s" else "base"].extend(indices)
-                        return True
-                    if answer == "a" or len(indices) == 1:
+                    print(f"Segmente {label}, vorher ROT: [s] nur Saeule, [o] nur oberer Ring, [u] nur unterer Ring, [m] mehrere Bereiche, [a] Abbruch/unklar", file=sys.stderr, flush=True)
+                    while True:
+                        pending = asyncio.create_task(asyncio.to_thread(input))
+                        while not pending.done():
+                            done, _ = await asyncio.wait({pending}, timeout=2)
+                            if done:
+                                break
+                            # The peripheral may drop an idle connection.
+                            # Only issue a known read while waiting; no
+                            # writes or automatic reconnect during input.
+                            if client.is_connected and session.active:
+                                try:
+                                    await read(1, "mapping_keepalive")
+                                except Exception:
+                                    pass
+                        answer = pending.result().strip().lower()
+                        if answer in {"s", "o", "u", "m", "a"}:
+                            break
+                        print("Bitte s, o, u, m oder a eingeben.", file=sys.stderr, flush=True)
+                    report["mapping_observations"].append({"segments": indices, "observed": answer})
+                    if answer in {"s", "o", "u"}:
+                        report["physical_mapping"][{"s": "column", "o": "upper_ring", "u": "lower_ring"}[answer]].extend(indices)
+                        return client.is_connected and session.active
+                    if answer == "a" or len(indices) == 1 or not client.is_connected or not session.active:
                         return False
                     middle = len(indices) // 2
                     return await map_group(indices[:middle]) and await map_group(indices[middle:])
@@ -550,16 +572,19 @@ async def investigate(
                 try:
                     if map_sources:
                         report["stage"] = "source_mapping"
-                        report["source_mapping"] = {"pole": [], "base": []}
+                        report["physical_mapping"] = {"column": [], "upper_ring": [], "lower_ring": []}
                         report["mapping_observations"] = []
-                        # Try the contiguous 12/5 hypothesis first, recursively
-                        # divide only if the owner sees both physical sources.
-                        mapped = await map_group(list(range(1, 13))) and await map_group(list(range(13, 18)))
-                        mapping = report["source_mapping"]
-                        if mapped and mapping["pole"] and mapping["base"] and sorted(mapping["pole"] + mapping["base"]) == list(range(1, 18)):
-                            report["result"] = "source_mapping_observed_by_owner"
+                        # These initial groups are only a search strategy.
+                        mapped = (
+                            await map_group(list(range(1, 9)))
+                            and await map_group(list(range(9, 13)))
+                            and await map_group(list(range(13, 18)))
+                        )
+                        mapping = report["physical_mapping"]
+                        if mapped and all(mapping.values()) and sorted(mapping["column"] + mapping["upper_ring"] + mapping["lower_ring"]) == list(range(1, 18)):
+                            report["result"] = "physical_mapping_observed_by_owner"
                         else:
-                            report["result"] = "source_mapping_incomplete"
+                            report["result"] = "physical_mapping_incomplete"
                     elif test_scenes:
                         report["stage"] = "scene_test"
                         report["scene_tests"] = []
