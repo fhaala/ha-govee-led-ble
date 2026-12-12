@@ -203,9 +203,9 @@ async def investigate(
                     or prefixes[0] != prefixes[1]
                     or not all(item.get("checksum_valid") and item.get("tail_is_zero") for item in initial)
                     or not prefixes[0].startswith("aa051351")
-                    or prefixes[0][10:] != "07000000ff0000"
+                    or prefixes[0][10:] not in {"07000000ff0000", "08015dff110000"}
                 ):
-                    report["result"] = "requires_luminous_original_palette_no_writes"
+                    report["result"] = "requires_luminous_observed_palette_no_writes"
                     return
                 baseline = bytes.fromhex(prefixes[0])
                 sensitivity = baseline[4]
