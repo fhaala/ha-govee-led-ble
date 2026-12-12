@@ -43,6 +43,7 @@ async def investigate(
     inspect_mode: bool = False,
     inspect_segments: bool = False,
     inspect_sources: bool = False,
+    test_sources: bool = False,
     test_rgb: bool = False,
     test_kelvin: bool = False,
 ) -> None:
@@ -159,7 +160,7 @@ async def investigate(
 
             initial_power = await read(1, "initial_power")
             initial_brightness = await read(4, "initial_brightness")
-            if inspect_mode or inspect_segments or inspect_sources or test_rgb or test_kelvin:
+            if inspect_mode or inspect_segments or inspect_sources or test_sources or test_rgb or test_kelvin:
                 report["stage"] = "mode_inspection"
                 report["mode_queries"] = []
                 # Candidate status selectors from status_query.ksy. This is
@@ -242,26 +243,85 @@ async def investigate(
                 except TimeoutError:
                     source_info["result"] = "no_matching_reply"
 
-                # H607C documents AA07/08 as a device-info query with
-                # brightness and native flags. Only log the candidate
-                # two-byte state prefix, not unknown identity/tail bytes.
+            async def read_device_info() -> dict[str, Any]:
                 while not received.empty():
                     received.get_nowait()
-                device_info: dict[str, Any] = {"request": await send(0xAA, 0x07, 0x08)}
-                report["candidate_device_info"] = device_info
+                info: dict[str, Any] = {"request": await send(0xAA, 0x07, 0x08)}
                 try:
                     async with asyncio.timeout(5):
                         while True:
                             reply = await received.get()
                             if reply[:3] != b"\xaa\x07\x08":
                                 continue
-                            device_info["reply_length"] = len(reply)
-                            device_info["checksum_valid"] = len(reply) == 20 and transport.xor_checksum(reply) == 0
-                            if device_info["checksum_valid"]:
-                                device_info["reply_prefix"] = reply[:5].hex()
+                            info["reply_length"] = len(reply)
+                            info["checksum_valid"] = len(reply) == 20 and transport.xor_checksum(reply) == 0
+                            if info["checksum_valid"]:
+                                info["reply_prefix"] = reply[:5].hex()
                             break
                 except TimeoutError:
-                    device_info["result"] = "no_matching_reply"
+                    info["result"] = "no_matching_reply"
+                return info
+
+            if inspect_sources or test_sources:
+                report["candidate_device_info"] = await read_device_info()
+
+            if test_sources:
+                report["stage"] = "source_toggle_test"
+                if (
+                    initial_power != 1
+                    or initial_brightness != 100
+                    or report["candidate_device_info"].get("reply_prefix") != "aa07086407"
+                    or not all(item.get("mode_reply_prefix", "").startswith("aa0515000000") for item in report["mode_queries"])
+                ):
+                    report["result"] = "requires_both_sources_on_rgb_at_100_percent_no_writes"
+                    return
+                report["source_tests"] = []
+
+                async def toggle(zone: int, enabled: int, expected: int) -> bool:
+                    body = bytes((0x33, 0x30, zone, enabled)) + bytes(15)
+                    packet = body + bytes((transport.xor_checksum(body),))
+                    entry: dict[str, Any] = {
+                        "zone_selector": zone, "enabled": enabled,
+                        "expected_flags": expected, "request": packet.hex(), "notifications": [],
+                    }
+                    report["source_tests"].append(entry)
+                    await client.write_gatt_char(write_char, session.encode(packet), response=False)
+                    await asyncio.sleep(3)
+                    while not received.empty():
+                        reply = received.get_nowait()
+                        if len(reply) == 20 and transport.xor_checksum(reply) == 0:
+                            if reply[:2] == b"\xee\x30":
+                                entry["notifications"].append(reply[:4].hex())
+                            elif reply[:2] == b"\x33\x30":
+                                report["acknowledgements"].append(reply[:3].hex())
+                    info = await read_device_info()
+                    entry["readback"] = info
+                    entry["verified"] = info.get("reply_prefix") == f"aa070864{expected:02x}"
+                    return bool(entry["verified"])
+
+                attempted: set[int] = set()
+                try:
+                    for zone, enabled, expected in ((0, 0, 5), (0, 1, 7), (1, 0, 3), (1, 1, 7)):
+                        attempted.add(zone)
+                        if not await toggle(zone, enabled, expected):
+                            report["result"] = "source_readback_mismatch"
+                            break
+                    else:
+                        report["result"] = "source_switching_verified_by_readback"
+                finally:
+                    report["stage"] = "source_restore"
+                    try:
+                        if client.is_connected and session.active:
+                            for zone in sorted(attempted):
+                                await toggle(zone, 1, 7)
+                            report["source_restoration"] = await read_device_info()
+                            report["restored"] = report["source_restoration"].get("reply_prefix") == "aa07086407"
+                        else:
+                            report["restored"] = False
+                    except Exception as exc:
+                        report["restoration_error"] = type(exc).__name__
+                    report["rejected_frames"] = session.rejected_frames
+                return
 
             if inspect_segments or inspect_sources or test_rgb or test_kelvin:
                 report["stage"] = "segment_inspection"
@@ -479,6 +539,7 @@ def main() -> None:
     options.add_argument("--inspect-mode", action="store_true", help="Read two candidate colour-mode status selectors")
     options.add_argument("--inspect-segments", action="store_true", help="Inspect candidate mode and segment pages")
     options.add_argument("--inspect-sources", action="store_true", help="Read candidate AA42 source state, mode and segment pages")
+    options.add_argument("--test-sources", action="store_true", help="Opt-in candidate pole/base toggle test; restore both on")
     options.add_argument("--test-rgb", action="store_true", help="Test candidate segment 17 and whole RGB, restore blue")
     options.add_argument("--test-kelvin", action="store_true", help="Test 2700 and 6500 K, then restore uniform blue")
     args = parser.parse_args()
@@ -491,6 +552,7 @@ def main() -> None:
                 inspect_mode=args.inspect_mode,
                 inspect_segments=args.inspect_segments,
                 inspect_sources=args.inspect_sources,
+                test_sources=args.test_sources,
                 test_rgb=args.test_rgb,
                 test_kelvin=args.test_kelvin,
             )
