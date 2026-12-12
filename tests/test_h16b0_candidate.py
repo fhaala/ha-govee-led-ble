@@ -225,7 +225,7 @@ def test_registered_h16b0_source_writes(control, enabled, wire):
     adapter.require_profile_packet(query, profile)
 
 
-@pytest.mark.parametrize(("flags", "pole", "base"), [(7, True, True), (5, False, True), (3, True, False)])
+@pytest.mark.parametrize(("flags", "pole", "base"), [(7, True, True), (5, False, True), (3, True, False), (0, False, False)])
 def test_registered_h16b0_source_readback(flags, pole, base):
     profile = H16B0_STATIC_CANDIDATE
     result = adapter.parse_status_result(frame(f"aa070864{flags:02x}"), "H16B0", profile=profile)
@@ -235,7 +235,8 @@ def test_registered_h16b0_source_readback(flags, pole, base):
     }
     notification = adapter.parse_zone_notification(frame(f"ee3001{flags:02x}"), profile).parsed
     assert notification is not None
-    assert notification.is_on and notification.pole_enabled is pole and notification.base_enabled is base
+    assert notification.is_on is bool(flags & 1)
+    assert notification.pole_enabled is pole and notification.base_enabled is base
 
 
 @pytest.mark.parametrize(("prefix", "code"), [("aa05041600", 22), ("aa05040a00", 10), ("aa05047c3e", 15996)])
@@ -323,3 +324,13 @@ def test_h16b0_native_scene_application_contract():
         if workflow is not CapabilityWorkflow.NATIVE_SCENES:
             with pytest.raises(ValueError):
                 require_effect_route("H16B0", workflow, profile=profile)
+
+
+async def test_h16b0_last_source_off_has_no_minimum_guard(hass):
+    from custom_components.ha_govee_led_ble.coordinator import GoveeBLECoordinator
+
+    coordinator = GoveeBLECoordinator(hass, "11:22:33:44:55:66", "H16B0", configuration_url=None)
+    coordinator.profile = device_profile("H16B0", 1, 3)
+    assert coordinator.profile.minimum_enabled_sources == 0
+    assert await coordinator.async_validate_source_power("base_enabled", False) is None
+    assert await coordinator.async_validate_source_power("pole_enabled", False) is None

@@ -322,6 +322,30 @@ async def investigate(
                             report["last_source_power"] = await read(1, "after_last_source_off")
                             report["last_source_flags"] = await read_device_info()
                             report["result"] = "last_source_transition_observed"
+                            if (
+                                report["last_source_power"] == 0
+                                and report["last_source_flags"].get("reply_prefix") == "aa07086400"
+                            ):
+                                report["direct_wake_tests"] = []
+                                for zone, expected in ((0, 3), (1, 5)):
+                                    print("Direkt aus AUS einschalten, ohne Hauptschalter.", file=sys.stderr, flush=True)
+                                    before = len(report["source_tests"])
+                                    await toggle(zone, 1, expected)
+                                    observed_power = await read(1, "after_direct_source_on")
+                                    observed_flags = await read_device_info()
+                                    report["direct_wake_tests"].append({
+                                        "zone": zone,
+                                        "power": observed_power,
+                                        "flags": observed_flags,
+                                        "only_requested_source": observed_power == 1 and observed_flags.get("reply_prefix") == f"aa070864{expected:02x}",
+                                        "toggle": report["source_tests"][before],
+                                    })
+                                    if not report["direct_wake_tests"][-1]["only_requested_source"]:
+                                        break
+                                    if not await toggle(zone, 0, 0):
+                                        break
+                                    if await read(1, "after_direct_source_off") != 0:
+                                        break
                         else:
                             report["result"] = "source_switching_verified_by_readback"
                 finally:
