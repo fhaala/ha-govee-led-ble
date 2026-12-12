@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import base64
 import importlib
 import json
 import sys
@@ -46,6 +47,7 @@ async def investigate(
     test_sources: bool = False,
     test_rgb: bool = False,
     test_kelvin: bool = False,
+    test_scenes: bool = False,
 ) -> None:
     report["stage"] = "load_runtime"
     crypto, transport = load_runtime()
@@ -160,7 +162,7 @@ async def investigate(
 
             initial_power = await read(1, "initial_power")
             initial_brightness = await read(4, "initial_brightness")
-            if inspect_mode or inspect_segments or inspect_sources or test_sources or test_rgb or test_kelvin:
+            if inspect_mode or inspect_segments or inspect_sources or test_sources or test_rgb or test_kelvin or test_scenes:
                 report["stage"] = "mode_inspection"
                 report["mode_queries"] = []
                 # Candidate status selectors from status_query.ksy. This is
@@ -262,7 +264,7 @@ async def investigate(
                     info["result"] = "no_matching_reply"
                 return info
 
-            if inspect_sources or test_sources:
+            if inspect_sources or test_sources or test_scenes:
                 report["candidate_device_info"] = await read_device_info()
 
             if test_sources:
@@ -323,11 +325,11 @@ async def investigate(
                     report["rejected_frames"] = session.rejected_frames
                 return
 
-            if inspect_segments or inspect_sources or test_rgb or test_kelvin:
+            if inspect_segments or inspect_sources or test_rgb or test_kelvin or test_scenes:
                 report["stage"] = "segment_inspection"
                 report["segment_queries"] = await read_segments()
 
-            if test_rgb or test_kelvin:
+            if test_rgb or test_kelvin or test_scenes:
                 report["stage"] = "rgb_test"
                 blue = (100, 0, 0, 255)
                 red = (100, 255, 0, 0)
@@ -358,6 +360,10 @@ async def investigate(
                     or slots(report["segment_queries"]) != [blue] * 17
                 ):
                     report["result"] = "requires_uniform_blue_rgb_at_100_percent_no_colour_writes"
+                    return
+
+                if test_scenes and report["candidate_device_info"].get("reply_prefix") != "aa07086407":
+                    report["result"] = "requires_both_sources_on_no_scene_writes"
                     return
 
                 report["rgb_tests"] = []
@@ -435,8 +441,87 @@ async def investigate(
                     test["verified"] = observed == kelvin and records is not None
                     return bool(test["verified"])
 
+                async def scene_readback(code: int, entry: dict[str, Any]) -> bool:
+                    while not received.empty():
+                        reply = received.get_nowait()
+                        if len(reply) == 20 and transport.xor_checksum(reply) == 0 and reply[0] == 0x33:
+                            report["acknowledgements"].append(reply[:3].hex())
+                    await send(0xAA, 0x05, 0)
+                    try:
+                        async with asyncio.timeout(5):
+                            while True:
+                                reply = await received.get()
+                                if len(reply) == 20 and transport.xor_checksum(reply) == 0 and reply[:2] == b"\xaa\x05":
+                                    entry["reply_prefix"] = reply[:5].hex()
+                                    return reply[:5] == b"\xaa\x05\x04" + code.to_bytes(2, "little")
+                    except TimeoutError:
+                        return False
+
+                async def activate_scene(code: int, name: str) -> bool:
+                    # Common H607C selector hypothesis, with the type byte
+                    # zero as used by the existing native scene builder.
+                    body = b"\x33\x05\x04" + code.to_bytes(2, "little") + bytes(14)
+                    packet = body + bytes((transport.xor_checksum(body),))
+                    entry = {"name": name, "code": code, "request": packet.hex()}
+                    report["scene_tests"].append(entry)
+                    await client.write_gatt_char(write_char, session.encode(packet), response=False)
+                    await asyncio.sleep(4)
+                    entry["verified"] = await scene_readback(code, entry)
+                    return bool(entry["verified"])
+
+                async def upload_ocean() -> bool:
+                    # Exact owner-fetched catalogue entry, not arbitrary
+                    # user-provided bytes or a borrowed SKU's effect.
+                    catalogue = json.loads((_RUNTIME / "scene_catalogues" / "H16B0.json").read_text())
+                    if catalogue.get("sku") != "H16B0":
+                        raise ValueError("Unexpected catalogue SKU")
+                    ocean = next(item for item in catalogue["effects"] if item["code"] == 15996 and item["name"] == "Ocean")
+                    if (ocean["scene_type"], ocean["command_version"]) != (6, 6):
+                        raise ValueError("Unexpected Ocean catalogue route")
+                    payload = base64.b64decode(ocean["param"], validate=True)
+                    if len(payload) < 3 or len(payload) > 1024 or payload[0] != 0x0A:
+                        raise ValueError("Unexpected layered scene marker or size")
+                    offset = 2
+                    for _ in range(payload[1]):
+                        if offset >= len(payload) or not payload[offset]:
+                            raise ValueError("Invalid layered record")
+                        offset += 1 + payload[offset]
+                    if offset != len(payload):
+                        raise ValueError("Invalid layered record lengths")
+                    packets = transport.fragment_a3(0x0A, payload[1:])
+                    upload = {"name": "Ocean", "subtype": "0a", "frames": len(packets), "replies": []}
+                    report["scene_upload"] = upload
+                    while not received.empty():
+                        received.get_nowait()
+                    for packet in packets:
+                        await client.write_gatt_char(write_char, session.encode(packet), response=False)
+                        await asyncio.sleep(0.15)
+                    try:
+                        async with asyncio.timeout(6):
+                            while True:
+                                reply = await received.get()
+                                if len(reply) == 20 and transport.xor_checksum(reply) == 0 and reply[0] == 0xA3:
+                                    upload["replies"].append(reply[:3].hex())
+                                    if reply[1] == 0x0A:
+                                        upload["acknowledged"] = reply[2] == 0
+                                        return bool(upload["acknowledged"])
+                    except TimeoutError:
+                        upload["acknowledged"] = False
+                        return False
+
                 try:
-                    if test_kelvin:
+                    if test_scenes:
+                        report["stage"] = "scene_test"
+                        report["scene_tests"] = []
+                        if not await activate_scene(22, "Rainbow") or not await activate_scene(10, "Reading"):
+                            report["result"] = "stock_scene_readback_mismatch"
+                        elif not await upload_ocean():
+                            report["result"] = "stock_scenes_verified_layered_upload_unconfirmed"
+                        elif await activate_scene(15996, "Ocean"):
+                            report["result"] = "stock_and_layered_scenes_verified_by_readback"
+                        else:
+                            report["result"] = "layered_scene_readback_mismatch"
+                    elif test_kelvin:
                         report["stage"] = "kelvin_test"
                         if await set_kelvin(2700, "ffae54") and await set_kelvin(6500, "fff9fb"):
                             report["result"] = "kelvin_register_verified_by_readback"
@@ -542,6 +627,7 @@ def main() -> None:
     options.add_argument("--test-sources", action="store_true", help="Opt-in candidate pole/base toggle test; restore both on")
     options.add_argument("--test-rgb", action="store_true", help="Test candidate segment 17 and whole RGB, restore blue")
     options.add_argument("--test-kelvin", action="store_true", help="Test 2700 and 6500 K, then restore uniform blue")
+    options.add_argument("--test-scenes", action="store_true", help="Opt-in Rainbow/Reading and Ocean candidate upload; restore blue")
     args = parser.parse_args()
     report: dict[str, Any] = {"sku": "H16B0", "control_test": args.controls}
     try:
@@ -555,6 +641,7 @@ def main() -> None:
                 test_sources=args.test_sources,
                 test_rgb=args.test_rgb,
                 test_kelvin=args.test_kelvin,
+                test_scenes=args.test_scenes,
             )
         )
     except Exception as exc:
