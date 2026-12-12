@@ -1840,13 +1840,16 @@ MODEL_PROFILES: dict[str, ModelProfile] = {
         command_ack_grammar="H607C",
         status_grammar="H16B0",
         setting_grammar="H607C",
+        effect_grammar="H607C",
+        native_effect_codec="h607c-zoned",
         extended_static_grammar="H61F5",
-        command_operations=frozenset({"power", "brightness", "static"}),
+        command_operations=frozenset({"power", "brightness", "static", "scene", "effect_upload"}),
         profile_pact_dependent=True,
         requires_qualified_identity=True,
         requires_pact_confirmation=True,
         confirms_pact_from_advertisement=True,
         static_identity_fields=frozenset({"pact"}),
+        scene_identity_fields=frozenset({"pact"}),
         read_domains=frozenset(
             {ReadDomain.POWER, ReadDomain.BRIGHTNESS, ReadDomain.COLOUR_MODE, ReadDomain.SEGMENTS}
         ),
@@ -1869,7 +1872,17 @@ MODEL_PROFILES: dict[str, ModelProfile] = {
         # The final-zone-off transition is not yet qualified. Use master power
         # for switching the entire lamp off until that transition is tested.
         minimum_enabled_sources=1,
-        effect_workflows=frozenset(),
+        supports_scenes=True,
+        scene_catalogue_sku="H16B0",
+        # Only the 116 unique selectors in the owner-fetched catalogue.
+        scene_codes=frozenset(
+            {2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 21, 22, 23,
+             *range(15972, 15997), *range(15998, 16064),
+             16097, 16098, 16162, 16163, 16164, 16165, 16166, 16167, 16169, 33833}
+        ),
+        scene_requires_upload_ack=True,
+        effect_retry_after_upload=False,
+        effect_workflows=frozenset({"native_scenes"}),
     ),
     "H1771": ModelProfile(
         "H1771 Wallwash Table Lamp",

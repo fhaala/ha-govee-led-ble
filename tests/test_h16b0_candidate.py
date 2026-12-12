@@ -16,7 +16,10 @@ import pytest
 
 from custom_components.ha_govee_led_ble import generated_protocol_adapter as adapter
 from custom_components.ha_govee_led_ble.const import ModelProfile, ReadDomain, SupportQuality, device_profile
-from custom_components.ha_govee_led_ble.transport import xor_checksum
+from custom_components.ha_govee_led_ble.transport import fragment_a3, reassemble_a3, xor_checksum
+from custom_components.ha_govee_led_ble.native_scenes import build_native_scene_packets
+from custom_components.ha_govee_led_ble.scenes import MODEL_SCENES, scene_supported
+import base64
 
 H16B0_CANDIDATE = ModelProfile(
     "H16B0 Floor Lamp 3",
@@ -188,7 +191,7 @@ def test_candidate_static_profile_denies_unqualified_operations():
     assert profile.segment_group_count == 5
     assert not profile.supports_segment_brightness
     assert not profile.supports_segment_color_temperature
-    assert not profile.supports_scenes
+    assert profile.supports_scenes
     assert not profile.supports_custom_effects
     with pytest.raises(ValueError):
         adapter.require_profile_packet(frame("aaa506"), profile)
@@ -248,3 +251,54 @@ def test_h16b0_sources_are_onoff_only_and_revision_gated():
     assert not unknown.boolean_controls
     with pytest.raises(ValueError):
         adapter.require_profile_packet(frame("33300000"), unknown)
+
+
+@pytest.mark.parametrize(("code", "wire"), [
+    (22, "3305041600000000000000000000000000000024"),
+    (10, "3305040a00000000000000000000000000000038"),
+    (15996, "3305047c3e000000000000000000000000000070"),
+])
+def test_h16b0_confirmed_scene_activation(code, wire):
+    profile = H16B0_STATIC_CANDIDATE
+    entry = next(entry for entry in MODEL_SCENES["H16B0"].values() if entry.code == code)
+    packets = build_native_scene_packets("H16B0", entry, profile=profile)
+    assert packets[-1] == bytes.fromhex(wire)
+    if code == 15996:
+        raw = base64.b64decode(entry.param, validate=True)
+        assert len(raw) == 300 and raw[:2] == b"\\x0a\\x07"
+        assert packets[:-1] == fragment_a3(0x0A, raw[1:])
+        assert len(packets[:-1]) == 18
+        ack = adapter.parse_command_ack_result(frame("a30a00"), "H16B0", profile=profile).parsed
+        assert ack is not None and ack.is_success
+    else:
+        assert len(packets) == 1
+    for packet in packets:
+        adapter.require_profile_packet(packet, profile)
+
+
+def test_h16b0_full_catalogue_packet_contract():
+    profile = H16B0_STATIC_CANDIDATE
+    entries = tuple(MODEL_SCENES["H16B0"].values())
+    assert len(entries) == 116
+    assert {entry.code for entry in entries} == profile.scene_codes
+    assert sum(entry.scene_type == 0 for entry in entries) == 15
+    assert sum(entry.scene_type == 6 and entry.command_version == 6 for entry in entries) == 101
+    for entry in entries:
+        assert scene_supported(entry, profile)
+        packets = build_native_scene_packets("H16B0", entry, profile=profile)
+        for packet in packets:
+            adapter.require_profile_packet(packet, profile)
+        if entry.scene_type == 6:
+            raw = base64.b64decode(entry.param, validate=True)
+            assert raw[0] == 0x0A
+            assert packets[:-1] == fragment_a3(0x0A, raw[1:])
+            adapter.parse_a3_effect_envelope(reassemble_a3(packets[:-1]), "H16B0", profile=profile)
+        else:
+            assert len(packets) == 1
+        assert packets[-1] == frame("330504" + entry.code.to_bytes(2, "little").hex())
+    unknown = device_profile("H16B0", 1, 1)
+    assert not unknown.supports_scenes
+    with pytest.raises(ValueError):
+        adapter.require_profile_packet(frame("3305041600"), unknown)
+    with pytest.raises(ValueError):
+        adapter.require_profile_packet(frame("3305040100"), profile)
