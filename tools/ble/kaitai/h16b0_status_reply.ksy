@@ -48,7 +48,7 @@ types:
         size-eos: true
   brightness_body:
     seq:
-      - id: brightness_pct
+      - id: percent
         type: u1
         valid:
           max: 100

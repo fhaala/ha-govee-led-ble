@@ -194,3 +194,12 @@ def test_candidate_static_profile_denies_unqualified_operations():
         adapter.require_profile_packet(frame("aaa506"), profile)
     with pytest.raises(ValueError):
         adapter.require_profile_packet(frame("3305040100"), profile)
+
+
+@pytest.mark.parametrize(("prefix", "percent"), [("aa0419", 25), ("aa0432", 50), ("aa0464", 100)])
+def test_registered_h16b0_brightness_status_contract(prefix, percent):
+    parsed = adapter.parse_status_result(
+        frame(prefix), "H16B0", profile=H16B0_STATIC_CANDIDATE
+    ).parsed
+    assert parsed is not None
+    assert parsed.body.percent == percent
