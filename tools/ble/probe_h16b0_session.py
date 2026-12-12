@@ -1,13 +1,15 @@
-"""Fork-only H16B0 encrypted handshake and read-only status investigation.
+"""Fork-only H16B0 encrypted handshake, status investigation, and opt-in scalar control test.
 
 Requires Python 3.11+, bleak, cryptography, kaitaistruct 0.11, and the
 repository's generated govee_encryption module. See the accompanying chat
-instructions for single-schema generation on macOS. No lighting mutations,
-raw device identities, session keys or opaque response tails are printed.
+instructions for single-schema generation on macOS. Default mode is read-only. --controls explicitly enables a temporary power
+and brightness test with best-effort restoration. No raw device identities,
+session keys or opaque response tails are printed.
 """
 
 from __future__ import annotations
 
+import argparse
 import asyncio
 import importlib
 import json
@@ -35,7 +37,7 @@ def load_runtime() -> tuple[Any, Any]:
     )
 
 
-async def investigate(report: dict[str, Any]) -> None:
+async def investigate(report: dict[str, Any], controls: bool = False) -> None:
     report["stage"] = "load_runtime"
     crypto, transport = load_runtime()
     report["stage"] = "scan"
@@ -110,40 +112,110 @@ async def investigate(report: dict[str, Any]) -> None:
                 return
             report["stage"] = "status_queries"
             report["queries"] = []
-            # Diagnostic hypotheses from status_query.ksy (AA01 and AA04).
-            # Only these two read-only requests are allowed; never a 0x33 write.
-            for domain, name in ((0x01, "power"), (0x04, "brightness")):
+            report["acknowledgements"] = []
+
+            async def send(header: int, domain: int, value: int = 0) -> str:
+                body = bytes((header, domain, value)) + bytes(16)
+                packet = body + bytes((transport.xor_checksum(body),))
+                await client.write_gatt_char(write_char, session.encode(packet), response=False)
+                return packet.hex()
+
+            async def read(domain: int, label: str) -> int | None:
                 while not received.empty():
                     received.get_nowait()
-                body = bytes((0xAA, domain)) + bytes(17)
-                packet = body + bytes((transport.xor_checksum(body),))
-                result: dict[str, Any] = {"query": name, "request": packet.hex()}
+                result: dict[str, Any] = {"query": label}
                 report["queries"].append(result)
-                await client.write_gatt_char(write_char, session.encode(packet), response=False)
+                result["request"] = await send(0xAA, domain)
                 try:
                     async with asyncio.timeout(5):
                         while True:
                             reply = await received.get()
                             if reply[:2] != bytes((0xAA, domain)):
+                                if len(reply) == 20 and transport.xor_checksum(reply) == 0 and reply[0] == 0x33:
+                                    report["acknowledgements"].append(reply[:3].hex())
                                 continue
                             result["reply_length"] = len(reply)
                             result["checksum_valid"] = len(reply) == 20 and transport.xor_checksum(reply) == 0
-                            if result["checksum_valid"]:
-                                result["reply_prefix"] = reply[:3].hex()
-                            break
+                            if not result["checksum_valid"]:
+                                return None
+                            result["reply_prefix"] = reply[:3].hex()
+                            value = reply[2]
+                            if value > (1 if domain == 1 else 100):
+                                result["result"] = "out_of_range"
+                                return None
+                            return value
                 except TimeoutError:
                     result["result"] = "no_matching_reply"
-            report["result"] = "completed"
-            report["rejected_frames"] = session.rejected_frames
+                    return None
+
+            initial_power = await read(1, "initial_power")
+            initial_brightness = await read(4, "initial_brightness")
+            if not controls:
+                report["result"] = "completed"
+                report["rejected_frames"] = session.rejected_frames
+                return
+            # Only mutate a known powered-on baseline with nonzero brightness.
+            if initial_power != 1 or initial_brightness is None or initial_brightness == 0:
+                report["result"] = "requires_powered_on_baseline_no_control_writes"
+                return
+            report["stage"] = "control_test"
+            report["controls"] = []
+
+            async def change(domain: int, value: int, label: str, *, wait: float = 2) -> bool:
+                entry: dict[str, Any] = {"operation": label, "expected": value}
+                report["controls"].append(entry)
+                entry["request"] = await send(0x33, domain, value)
+                await asyncio.sleep(wait)
+                # Record possible acknowledgements but require independent AA readback.
+                while not received.empty():
+                    reply = received.get_nowait()
+                    if len(reply) == 20 and transport.xor_checksum(reply) == 0 and reply[0] == 0x33:
+                        report["acknowledgements"].append(reply[:3].hex())
+                observed = await read(domain, label + "_readback")
+                entry["observed"] = observed
+                entry["verified"] = observed == value
+                return observed == value
+
+            try:
+                for domain, value, label in (
+                    (4, 25, "brightness_25"),
+                    (4, 50, "brightness_50"),
+                    (1, 0, "power_off"),
+                    (1, 1, "power_on"),
+                ):
+                    if not await change(domain, value, label):
+                        report["result"] = "control_readback_mismatch"
+                        break
+                else:
+                    report["result"] = "controls_verified_by_readback"
+            finally:
+                report["stage"] = "restore"
+                report["restoration"] = {}
+                try:
+                    if not client.is_connected or not session.active:
+                        report["restoration"]["error"] = "connection_lost_restore_manually"
+                    else:
+                        restored_power = await change(1, initial_power, "restore_power")
+                        restored_brightness = await change(4, initial_brightness, "restore_brightness")
+                        report["restoration"].update(
+                            power_verified=restored_power,
+                            brightness_verified=restored_brightness,
+                        )
+                except Exception as exc:
+                    report["restoration"]["error"] = type(exc).__name__
+                report["rejected_frames"] = session.rejected_frames
         finally:
             await client.stop_notify(read_char)
             session.reset()
 
 
 def main() -> None:
-    report: dict[str, Any] = {"sku": "H16B0"}
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--controls", action="store_true", help="Temporarily change power and brightness, then restore")
+    args = parser.parse_args()
+    report: dict[str, Any] = {"sku": "H16B0", "control_test": args.controls}
     try:
-        asyncio.run(investigate(report))
+        asyncio.run(investigate(report, controls=args.controls))
     except Exception as exc:
         # Never print backend exception text, which may contain unique identifiers.
         report["error"] = type(exc).__name__
