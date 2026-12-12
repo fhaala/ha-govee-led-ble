@@ -12,14 +12,15 @@ fork-local experimental profile covers owner-confirmed RGB, 17 positions and
 Kelvin endpoints; no effect or relative-brightness capability is qualified.
 """
 
+import base64
+
 import pytest
 
 from custom_components.ha_govee_led_ble import generated_protocol_adapter as adapter
 from custom_components.ha_govee_led_ble.const import ModelProfile, ReadDomain, SupportQuality, device_profile
-from custom_components.ha_govee_led_ble.transport import fragment_a3, reassemble_a3, xor_checksum
 from custom_components.ha_govee_led_ble.native_scenes import build_native_scene_packets
 from custom_components.ha_govee_led_ble.scenes import MODEL_SCENES, scene_supported
-import base64
+from custom_components.ha_govee_led_ble.transport import fragment_a3, reassemble_a3, xor_checksum
 
 H16B0_CANDIDATE = ModelProfile(
     "H16B0 Floor Lamp 3",
@@ -265,7 +266,7 @@ def test_h16b0_confirmed_scene_activation(code, wire):
     assert packets[-1] == bytes.fromhex(wire)
     if code == 15996:
         raw = base64.b64decode(entry.param, validate=True)
-        assert len(raw) == 300 and raw[:2] == b"\\x0a\\x07"
+        assert len(raw) == 300 and raw[:2] == bytes.fromhex("0a07")
         assert packets[:-1] == fragment_a3(0x0A, raw[1:])
         assert len(packets[:-1]) == 18
         ack = adapter.parse_command_ack_result(frame("a30a00"), "H16B0", profile=profile).parsed

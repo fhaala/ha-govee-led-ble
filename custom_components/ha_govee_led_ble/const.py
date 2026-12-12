@@ -1876,9 +1876,8 @@ MODEL_PROFILES: dict[str, ModelProfile] = {
         scene_catalogue_sku="H16B0",
         # Only the 116 unique selectors in the owner-fetched catalogue.
         scene_codes=frozenset(
-            {2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 21, 22, 23,
-             *range(15972, 15997), *range(15998, 16064),
-             16097, 16098, 16162, 16163, 16164, 16165, 16166, 16167, 16169, 33833}
+            {*range(2, 14), 21, 22, 23, *range(15972, 15997), *range(15998, 16064),
+             16097, 16098, *range(16162, 16168), 16169, 33833}
         ),
         scene_requires_upload_ack=True,
         effect_retry_after_upload=False,
