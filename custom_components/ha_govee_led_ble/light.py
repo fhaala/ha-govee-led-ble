@@ -512,6 +512,18 @@ class GoveeBLELight(_GoveeLightServicesMixin, GoveeBLEEntity, RestoreEntity, Lig
             attrs["unconfirmed_state_fields"] = sorted(uncertain)
         if (scene_code := self.coordinator.unknown_scene_code) is not None:
             attrs["unknown_scene_code"] = scene_code
+        # Selector-only music profiles have an independent sensitivity readback.
+        # Expose it without presenting the initial default as a hardware observation.
+        if self.coordinator.profile.music_selector_only and "sensitivity" in self.coordinator.profile.music_readback_fields:
+            if (
+                self.coordinator.color_mode is ParsedMode.MUSIC
+                and self.coordinator.source_field_fresh("color_mode")
+                and self.coordinator.source_field_fresh("music_sensitivity")
+                and not self.coordinator.control_state_uncertain("color_mode", "music_sensitivity")
+            ):
+                attrs["music_sensitivity"] = self.coordinator.music_sensitivity
+            else:
+                attrs["music_sensitivity"] = None
         if self.coordinator.profile.supports_segments:
             attrs["segment_colors"] = (
                 None

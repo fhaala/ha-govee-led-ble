@@ -579,7 +579,7 @@ class GoveeBLECoordinator(
         if device is not None:
             registry.async_update_device(
                 device.id,
-                model=self.device_info["model"],
+                model=self.device_info.model,
                 model_id=self.model,
                 configuration_url=self.configuration_url,
             )

@@ -3102,6 +3102,20 @@ def test_segment_colors_attribute_present(light, mock_coordinator):
     }
 
 
+@pytest.mark.parametrize(("mode", "fresh", "expected"), [
+    (ParsedMode.MUSIC, True, 28),
+    (ParsedMode.MUSIC, False, None),
+    (ParsedMode.COLOUR, True, None),
+])
+def test_h16b0_music_sensitivity_attribute(mock_coordinator, monkeypatch, mode, fresh, expected):
+    mock_coordinator.profile = device_profile("H16B0", 1, 3)
+    mock_coordinator.color_mode = mode
+    mock_coordinator.music_sensitivity = 28
+    monkeypatch.setattr(mock_coordinator, "source_field_fresh", lambda field: fresh)
+    entity = GoveeBLELight(mock_coordinator)
+    assert entity.extra_state_attributes["music_sensitivity"] == expected
+
+
 def test_h6199_segment_surface_is_exposed(h6199_light):
     assert h6199_light.extra_state_attributes == {
         "segment_colors": [[255, 255, 255]] * 15,
