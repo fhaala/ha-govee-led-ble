@@ -190,8 +190,8 @@ def test_candidate_static_profile_denies_unqualified_operations():
     profile = H16B0_STATIC_CANDIDATE
     assert profile.whole_device_mask == 0x1FFFF
     assert profile.segment_group_count == 5
-    assert not profile.supports_segment_brightness
-    assert not profile.supports_segment_color_temperature
+    assert profile.supports_segment_brightness
+    assert profile.supports_segment_color_temperature
     assert profile.supports_scenes
     assert not profile.supports_custom_effects
     with pytest.raises(ValueError):
@@ -251,8 +251,8 @@ def test_h16b0_sources_have_observed_geometry_and_revision_gated():
     assert {source.key: source.segments for source in profile.light_sources} == {
         "pole": tuple(range(1, 9)), "base": tuple(range(9, 18)),
     }
-    assert not profile.supports_segment_brightness
-    assert not profile.supports_segment_color_temperature
+    assert profile.supports_segment_brightness
+    assert profile.supports_segment_color_temperature
     unknown = device_profile("H16B0", 1, 1)
     assert not unknown.boolean_controls
     with pytest.raises(ValueError):
@@ -338,3 +338,35 @@ async def test_h16b0_last_source_off_has_no_minimum_guard(hass):
     assert coordinator.profile.minimum_enabled_sources == 0
     assert await coordinator.async_validate_source_power("base_enabled", False) is None
     assert await coordinator.async_validate_source_power("pole_enabled", False) is None
+
+
+@pytest.mark.parametrize(
+    ("mask", "percent", "wire"),
+    [
+        (0x1FF00, 40, "330515022800ff010000000000000000000000f7"),
+        (0x1FF00, 100, "330515026400ff010000000000000000000000bb"),
+    ],
+)
+def test_h16b0_segment_brightness_matches_owner_capture(mask, percent, wire):
+    profile = H16B0_STATIC_CANDIDATE
+    packet = adapter.build_segment_brightness(mask, percent, "H16B0", profile=profile)
+    assert packet == bytes.fromhex(wire)
+    adapter.require_profile_packet(packet, profile)
+    with pytest.raises(ValueError):
+        adapter.require_profile_packet(packet, device_profile("H16B0", 1, 1))
+
+
+@pytest.mark.parametrize(
+    ("mask", "wire"),
+    [
+        (0xFF, "33051501ffffff0a8cffae54ff000000000000a1"),
+        (0x1FF00, "33051501ffffff0a8cffae5400ff0100000000a0"),
+    ],
+)
+def test_h16b0_masked_kelvin_matches_owner_capture(mask, wire):
+    profile = H16B0_STATIC_CANDIDATE
+    packet = adapter.build_colour_temperature(2700, mask, "H16B0", profile=profile)
+    assert packet == bytes.fromhex(wire)
+    adapter.require_profile_packet(packet, profile)
+    with pytest.raises(ValueError):
+        adapter.require_profile_packet(packet, device_profile("H16B0", 1, 1))

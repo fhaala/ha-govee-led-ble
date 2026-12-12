@@ -1864,6 +1864,8 @@ MODEL_PROFILES: dict[str, ModelProfile] = {
         segment_count=17,
         segment_group_size=4,
         supports_segment_writes=True,
+        supports_segment_brightness=True,
+        supports_segment_color_temperature=True,
         boolean_controls=frozenset({"pole_enabled", "base_enabled"}),
         light_sources=(
             LightSource("pole", "pole_enabled", tuple(range(1, 9))),
