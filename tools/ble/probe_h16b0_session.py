@@ -242,6 +242,27 @@ async def investigate(
                 except TimeoutError:
                     source_info["result"] = "no_matching_reply"
 
+                # H607C documents AA07/08 as a device-info query with
+                # brightness and native flags. Only log the candidate
+                # two-byte state prefix, not unknown identity/tail bytes.
+                while not received.empty():
+                    received.get_nowait()
+                device_info: dict[str, Any] = {"request": await send(0xAA, 0x07, 0x08)}
+                report["candidate_device_info"] = device_info
+                try:
+                    async with asyncio.timeout(5):
+                        while True:
+                            reply = await received.get()
+                            if reply[:3] != b"\xaa\x07\x08":
+                                continue
+                            device_info["reply_length"] = len(reply)
+                            device_info["checksum_valid"] = len(reply) == 20 and transport.xor_checksum(reply) == 0
+                            if device_info["checksum_valid"]:
+                                device_info["reply_prefix"] = reply[:5].hex()
+                            break
+                except TimeoutError:
+                    device_info["result"] = "no_matching_reply"
+
             if inspect_segments or inspect_sources or test_rgb or test_kelvin:
                 report["stage"] = "segment_inspection"
                 report["segment_queries"] = await read_segments()
