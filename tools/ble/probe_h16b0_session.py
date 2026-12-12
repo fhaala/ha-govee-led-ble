@@ -43,6 +43,7 @@ async def investigate(
     inspect_mode: bool = False,
     inspect_segments: bool = False,
     test_rgb: bool = False,
+    test_kelvin: bool = False,
 ) -> None:
     report["stage"] = "load_runtime"
     crypto, transport = load_runtime()
@@ -157,7 +158,7 @@ async def investigate(
 
             initial_power = await read(1, "initial_power")
             initial_brightness = await read(4, "initial_brightness")
-            if inspect_mode or inspect_segments or test_rgb:
+            if inspect_mode or inspect_segments or test_rgb or test_kelvin:
                 report["stage"] = "mode_inspection"
                 report["mode_queries"] = []
                 # Candidate status selectors from status_query.ksy. This is
@@ -217,11 +218,11 @@ async def investigate(
                         entry["result"] = "no_matching_reply"
                 return pages
 
-            if inspect_segments or test_rgb:
+            if inspect_segments or test_rgb or test_kelvin:
                 report["stage"] = "segment_inspection"
                 report["segment_queries"] = await read_segments()
 
-            if test_rgb:
+            if test_rgb or test_kelvin:
                 report["stage"] = "rgb_test"
                 blue = (100, 0, 0, 255)
                 red = (100, 255, 0, 0)
@@ -255,6 +256,7 @@ async def investigate(
                     return
 
                 report["rgb_tests"] = []
+                report["kelvin_tests"] = []
 
                 async def paint(mask: int, rgb: tuple[int, int, int], label: str, expected: list[tuple[int, ...]]) -> bool:
                     # Candidate common 33 05 15 01 layout. For bit 16, the
@@ -283,8 +285,59 @@ async def investigate(
                         test["changed_from_blue"] = [i for i, record in enumerate(observed, 1) if record != blue]
                     return bool(test["verified"])
 
+                async def read_kelvin() -> int | None:
+                    while not received.empty():
+                        received.get_nowait()
+                    await send(0xAA, 0x05, 0)
+                    try:
+                        async with asyncio.timeout(5):
+                            while True:
+                                reply = await received.get()
+                                if (
+                                    len(reply) == 20
+                                    and transport.xor_checksum(reply) == 0
+                                    and reply[:3] == b"\xaa\x05\x15"
+                                ):
+                                    return int.from_bytes(reply[4:6], "big")
+                    except TimeoutError:
+                        return None
+
+                async def set_kelvin(kelvin: int, preview: str) -> bool:
+                    # Shared table companions for these two candidate temperatures.
+                    payload = (
+                        bytes.fromhex("33051501ffffff")
+                        + kelvin.to_bytes(2, "big")
+                        + bytes.fromhex(preview)
+                        + bytes.fromhex("ffff01")
+                        + bytes(4)
+                    )
+                    packet = payload + bytes((transport.xor_checksum(payload),))
+                    test: dict[str, Any] = {"expected_kelvin": kelvin, "request": packet.hex()}
+                    report["kelvin_tests"].append(test)
+                    await client.write_gatt_char(write_char, session.encode(packet), response=False)
+                    await asyncio.sleep(3)
+                    while not received.empty():
+                        reply = received.get_nowait()
+                        if len(reply) == 20 and transport.xor_checksum(reply) == 0 and reply[0] == 0x33:
+                            report["acknowledgements"].append(reply[:3].hex())
+                    observed = await read_kelvin()
+                    test["observed_kelvin"] = observed
+                    test["pages"] = await read_segments()
+                    records = slots(test["pages"])
+                    test["all_17_records_available"] = records is not None
+                    if records is not None:
+                        test["distinct_records"] = sorted(set(records))
+                    test["verified"] = observed == kelvin and records is not None
+                    return bool(test["verified"])
+
                 try:
-                    if await paint(0x10000, (255, 0, 0), "segment_17_red", [blue] * 16 + [red]):
+                    if test_kelvin:
+                        report["stage"] = "kelvin_test"
+                        if await set_kelvin(2700, "ffae54") and await set_kelvin(6500, "fff9fb"):
+                            report["result"] = "kelvin_register_verified_by_readback"
+                        else:
+                            report["result"] = "kelvin_readback_mismatch"
+                    elif await paint(0x10000, (255, 0, 0), "segment_17_red", [blue] * 16 + [red]):
                         if await paint(0x1FFFF, (0, 255, 0), "all_17_green", [green] * 17):
                             report["result"] = "rgb_verified_by_readback"
                         else:
@@ -297,10 +350,12 @@ async def investigate(
                     try:
                         if client.is_connected and session.active:
                             restored = await paint(0x1FFFF, (0, 0, 255), "restore_blue", [blue] * 17)
+                            final_kelvin = await read_kelvin()
                             final_power = await read(1, "final_power")
                             final_brightness = await read(4, "final_brightness")
                             report["rgb_restoration"].update(
                                 colour_verified=restored,
+                                rgb_mode_verified=final_kelvin == 0,
                                 power_verified=final_power == 1,
                                 brightness_verified=final_brightness == 100,
                             )
@@ -379,6 +434,7 @@ def main() -> None:
     options.add_argument("--inspect-mode", action="store_true", help="Read two candidate colour-mode status selectors")
     options.add_argument("--inspect-segments", action="store_true", help="Inspect candidate mode and segment pages")
     options.add_argument("--test-rgb", action="store_true", help="Test candidate segment 17 and whole RGB, restore blue")
+    options.add_argument("--test-kelvin", action="store_true", help="Test 2700 and 6500 K, then restore uniform blue")
     args = parser.parse_args()
     report: dict[str, Any] = {"sku": "H16B0", "control_test": args.controls}
     try:
@@ -389,6 +445,7 @@ def main() -> None:
                 inspect_mode=args.inspect_mode,
                 inspect_segments=args.inspect_segments,
                 test_rgb=args.test_rgb,
+                test_kelvin=args.test_kelvin,
             )
         )
     except Exception as exc:
