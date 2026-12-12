@@ -48,6 +48,8 @@ async def investigate(
     test_rgb: bool = False,
     test_kelvin: bool = False,
     test_scenes: bool = False,
+    map_sources: bool = False,
+    test_last_source: bool = False,
 ) -> None:
     report["stage"] = "load_runtime"
     crypto, transport = load_runtime()
@@ -162,7 +164,7 @@ async def investigate(
 
             initial_power = await read(1, "initial_power")
             initial_brightness = await read(4, "initial_brightness")
-            if inspect_mode or inspect_segments or inspect_sources or test_sources or test_rgb or test_kelvin or test_scenes:
+            if any((inspect_mode, inspect_segments, inspect_sources, test_sources, test_rgb, test_kelvin, test_scenes, map_sources, test_last_source)):
                 report["stage"] = "mode_inspection"
                 report["mode_queries"] = []
                 # Candidate status selectors from status_query.ksy. This is
@@ -264,10 +266,10 @@ async def investigate(
                     info["result"] = "no_matching_reply"
                 return info
 
-            if inspect_sources or test_sources or test_scenes:
+            if inspect_sources or test_sources or test_scenes or map_sources or test_last_source:
                 report["candidate_device_info"] = await read_device_info()
 
-            if test_sources:
+            if test_sources or test_last_source:
                 report["stage"] = "source_toggle_test"
                 if (
                     initial_power != 1
@@ -279,7 +281,7 @@ async def investigate(
                     return
                 report["source_tests"] = []
 
-                async def toggle(zone: int, enabled: int, expected: int) -> bool:
+                async def toggle(zone: int, enabled: int, expected: int | None) -> bool:
                     body = bytes((0x33, 0x30, zone, enabled)) + bytes(15)
                     packet = body + bytes((transport.xor_checksum(body),))
                     entry: dict[str, Any] = {
@@ -298,24 +300,39 @@ async def investigate(
                                 report["acknowledgements"].append(reply[:3].hex())
                     info = await read_device_info()
                     entry["readback"] = info
-                    entry["verified"] = info.get("reply_prefix") == f"aa070864{expected:02x}"
+                    entry["verified"] = (
+                        info.get("checksum_valid") is True and "reply_prefix" in info
+                        if expected is None
+                        else info.get("reply_prefix") == f"aa070864{expected:02x}"
+                    )
                     return bool(entry["verified"])
 
                 attempted: set[int] = set()
                 try:
-                    for zone, enabled, expected in ((0, 0, 5), (0, 1, 7), (1, 0, 3), (1, 1, 7)):
+                    sequence = ((0, 0, 5), (1, 0, None)) if test_last_source else ((0, 0, 5), (0, 1, 7), (1, 0, 3), (1, 1, 7))
+                    for zone, enabled, expected in sequence:
                         attempted.add(zone)
                         if not await toggle(zone, enabled, expected):
                             report["result"] = "source_readback_mismatch"
                             break
                     else:
-                        report["result"] = "source_switching_verified_by_readback"
+                        if test_last_source:
+                            report["last_source_power"] = await read(1, "after_last_source_off")
+                            report["last_source_flags"] = await read_device_info()
+                            report["result"] = "last_source_transition_observed"
+                        else:
+                            report["result"] = "source_switching_verified_by_readback"
                 finally:
                     report["stage"] = "source_restore"
                     try:
                         if client.is_connected and session.active:
+                            if test_last_source:
+                                await send(0x33, 1, 1)
+                                await asyncio.sleep(2)
                             for zone in sorted(attempted):
                                 await toggle(zone, 1, 7)
+                            if test_last_source:
+                                report["restored_master_power"] = await read(1, "restored_master_power")
                             report["source_restoration"] = await read_device_info()
                             report["restored"] = report["source_restoration"].get("reply_prefix") == "aa07086407"
                         else:
@@ -325,11 +342,11 @@ async def investigate(
                     report["rejected_frames"] = session.rejected_frames
                 return
 
-            if inspect_segments or inspect_sources or test_rgb or test_kelvin or test_scenes:
+            if inspect_segments or inspect_sources or test_rgb or test_kelvin or test_scenes or map_sources:
                 report["stage"] = "segment_inspection"
                 report["segment_queries"] = await read_segments()
 
-            if test_rgb or test_kelvin or test_scenes:
+            if test_rgb or test_kelvin or test_scenes or map_sources:
                 report["stage"] = "rgb_test"
                 blue = (100, 0, 0, 255)
                 red = (100, 255, 0, 0)
@@ -362,7 +379,7 @@ async def investigate(
                     report["result"] = "requires_uniform_blue_rgb_at_100_percent_no_colour_writes"
                     return
 
-                if test_scenes and report["candidate_device_info"].get("reply_prefix") != "aa07086407":
+                if (test_scenes or map_sources) and report["candidate_device_info"].get("reply_prefix") != "aa07086407":
                     report["result"] = "requires_both_sources_on_no_scene_writes"
                     return
 
@@ -509,8 +526,41 @@ async def investigate(
                         upload["acknowledged"] = False
                         return False
 
+                async def map_group(indices: list[int]) -> bool:
+                    mask = sum(1 << (i - 1) for i in indices)
+                    if not await paint(mask, (255, 0, 0), f"map_{indices[0]}_{indices[-1]}", [red if i in indices else blue for i in range(1, 18)]):
+                        return False
+                    print(f"Segmente {indices}: Wo leuchtet ROT? [s] Saeule, [f] Fuss, [m] beide, [a] Abbruch", file=sys.stderr, flush=True)
+                    while True:
+                        answer = (await asyncio.to_thread(input)).strip().lower()
+                        if answer in {"s", "f", "m", "a"}:
+                            break
+                        print("Bitte s, f, m oder a eingeben.", file=sys.stderr, flush=True)
+                    report["mapping_observations"].append({"segments": indices, "observed": answer})
+                    if not await paint(mask, (0, 0, 255), f"restore_{indices[0]}_{indices[-1]}", [blue] * 17):
+                        return False
+                    if answer in {"s", "f"}:
+                        report["source_mapping"]["pole" if answer == "s" else "base"].extend(indices)
+                        return True
+                    if answer == "a" or len(indices) == 1:
+                        return False
+                    middle = len(indices) // 2
+                    return await map_group(indices[:middle]) and await map_group(indices[middle:])
+
                 try:
-                    if test_scenes:
+                    if map_sources:
+                        report["stage"] = "source_mapping"
+                        report["source_mapping"] = {"pole": [], "base": []}
+                        report["mapping_observations"] = []
+                        # Try the contiguous 12/5 hypothesis first, recursively
+                        # divide only if the owner sees both physical sources.
+                        mapped = await map_group(list(range(1, 13))) and await map_group(list(range(13, 18)))
+                        mapping = report["source_mapping"]
+                        if mapped and mapping["pole"] and mapping["base"] and sorted(mapping["pole"] + mapping["base"]) == list(range(1, 18)):
+                            report["result"] = "source_mapping_observed_by_owner"
+                        else:
+                            report["result"] = "source_mapping_incomplete"
+                    elif test_scenes:
                         report["stage"] = "scene_test"
                         report["scene_tests"] = []
                         if not await activate_scene(22, "Rainbow") or not await activate_scene(10, "Reading"):
@@ -628,6 +678,8 @@ def main() -> None:
     options.add_argument("--test-rgb", action="store_true", help="Test candidate segment 17 and whole RGB, restore blue")
     options.add_argument("--test-kelvin", action="store_true", help="Test 2700 and 6500 K, then restore uniform blue")
     options.add_argument("--test-scenes", action="store_true", help="Opt-in Rainbow/Reading and Ocean candidate upload; restore blue")
+    options.add_argument("--map-sources", action="store_true", help="Interactive physical segment mapping; restore blue")
+    options.add_argument("--test-last-source", action="store_true", help="Opt-in last-source-off transition with master/zone restoration")
     args = parser.parse_args()
     report: dict[str, Any] = {"sku": "H16B0", "control_test": args.controls}
     try:
@@ -642,6 +694,8 @@ def main() -> None:
                 test_rgb=args.test_rgb,
                 test_kelvin=args.test_kelvin,
                 test_scenes=args.test_scenes,
+                map_sources=args.map_sources,
+                test_last_source=args.test_last_source,
             )
         )
     except Exception as exc:
