@@ -51,6 +51,7 @@ async def investigate(
     map_sources: bool = False,
     test_zone_values: bool = False,
     test_last_source: bool = False,
+    test_music_selector: bool = False,
 ) -> None:
     report["stage"] = "load_runtime"
     crypto, transport = load_runtime()
@@ -165,7 +166,7 @@ async def investigate(
 
             initial_power = await read(1, "initial_power")
             initial_brightness = await read(4, "initial_brightness")
-            if any((inspect_mode, inspect_segments, inspect_sources, test_sources, test_rgb, test_kelvin, test_scenes, map_sources, test_last_source, test_zone_values)):
+            if any((inspect_mode, inspect_segments, inspect_sources, test_sources, test_rgb, test_kelvin, test_scenes, map_sources, test_last_source, test_zone_values, test_music_selector)):
                 report["stage"] = "mode_inspection"
                 report["mode_queries"] = []
                 # Candidate status selectors from status_query.ksy. This is
@@ -191,6 +192,76 @@ async def investigate(
                                 break
                     except TimeoutError:
                         entry["result"] = "no_matching_reply"
+            if test_music_selector:
+                report["stage"] = "music_selector_test"
+                initial = report["mode_queries"]
+                prefixes = [item.get("mode_reply_prefix", "") for item in initial]
+                if (
+                    initial_power != 1
+                    or initial_brightness is None
+                    or len(prefixes) != 2
+                    or prefixes[0] != prefixes[1]
+                    or not all(item.get("checksum_valid") and item.get("tail_is_zero") for item in initial)
+                    or not prefixes[0].startswith("aa051351")
+                    or prefixes[0][10:] != "07000000ff0000"
+                ):
+                    report["result"] = "requires_luminous_original_palette_no_writes"
+                    return
+                baseline = bytes.fromhex(prefixes[0])
+                sensitivity = baseline[4]
+                if not 0 <= sensitivity <= 99:
+                    report["result"] = "unexpected_sensitivity_no_writes"
+                    return
+                report["music_selector_tests"] = []
+
+                async def music_readback() -> bytes | None:
+                    while not received.empty():
+                        received.get_nowait()
+                    await send(0xAA, 0x05)
+                    try:
+                        async with asyncio.timeout(5):
+                            while True:
+                                reply = await received.get()
+                                if len(reply) == 20 and transport.xor_checksum(reply) == 0 and reply[:2] == b"\xaa\x05":
+                                    return reply[:19]
+                    except TimeoutError:
+                        return None
+
+                async def set_sensitivity(value: int) -> bool:
+                    # Candidate H607C selector-only envelope; no A3 upload.
+                    body = bytes((0x33, 0x05, 0x13, 0x51, value)) + bytes(14)
+                    packet = body + bytes((transport.xor_checksum(body),))
+                    entry: dict[str, Any] = {"sensitivity": value, "request": packet.hex()}
+                    report["music_selector_tests"].append(entry)
+                    await client.write_gatt_char(write_char, session.encode(packet), response=False)
+                    await asyncio.sleep(3)
+                    reply = await music_readback()
+                    expected = baseline[:4] + bytes((value,)) + baseline[5:] + bytes(7)
+                    entry["readback"] = None if reply is None else reply.hex()
+                    entry["power"] = await read(1, "music_power")
+                    entry["brightness"] = await read(4, "music_brightness")
+                    entry["verified"] = (
+                        reply == expected and entry["power"] == initial_power
+                        and entry["brightness"] == initial_brightness
+                    )
+                    return bool(entry["verified"])
+
+                try:
+                    target = 60 if sensitivity != 60 else 28
+                    report["result"] = (
+                        "music_sensitivity_selector_verified" if await set_sensitivity(target)
+                        else "music_selector_readback_mismatch"
+                    )
+                finally:
+                    report["restored"] = False
+                    try:
+                        if client.is_connected and session.active:
+                            report["restored"] = await set_sensitivity(sensitivity)
+                    except Exception as exc:
+                        report["restoration_error"] = type(exc).__name__
+                    report["rejected_frames"] = session.rejected_frames
+                return
+
             async def read_segments() -> list[dict[str, Any]]:
                 pages: list[dict[str, Any]] = []
                 # Candidate read-only page requests from shared status_query.ksy.
@@ -795,6 +866,7 @@ def main() -> None:
     options.add_argument("--map-sources", action="store_true", help="Interactive physical segment mapping; restore blue")
     options.add_argument("--test-last-source", action="store_true", help="Opt-in last-source-off transition with master/zone restoration")
     options.add_argument("--test-zone-values", action="store_true", help="Probe mapped pole/base brightness and Kelvin; restore blue")
+    options.add_argument("--test-music-selector", action="store_true", help="Opt-in Luminous sensitivity-only probe, no palette upload; restore sensitivity")
     args = parser.parse_args()
     report: dict[str, Any] = {"sku": "H16B0", "control_test": args.controls}
     try:
@@ -812,6 +884,7 @@ def main() -> None:
                 map_sources=args.map_sources,
                 test_zone_values=args.test_zone_values,
                 test_last_source=args.test_last_source,
+                test_music_selector=args.test_music_selector,
             )
         )
     except Exception as exc:
