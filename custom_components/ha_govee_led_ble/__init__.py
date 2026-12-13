@@ -313,6 +313,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: GoveeBLEConfigEntry) -> 
     )
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = coordinator
+    if MODEL_PROFILES[model].static_restart_history:
+        from .static_restart_history import async_setup_restart_history
+
+        await async_setup_restart_history(hass, entry, coordinator)
     if effect_backend := get_effect_backend(hass):
         await effect_backend.preview.async_load_device(entry.entry_id)
         effect_backend.engine.reconcile_current(
@@ -393,6 +397,12 @@ async def async_unload_entry(hass: HomeAssistant, entry: GoveeBLEConfigEntry) ->
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: GoveeBLEConfigEntry) -> None:
+    raw_model = entry.data.get(CONF_MODEL)
+    model = resolve_model(raw_model) if isinstance(raw_model, str) else None
+    if model is not None and MODEL_PROFILES[model].static_restart_history:
+        from .static_restart_history import async_remove_restart_history
+
+        await async_remove_restart_history(hass, entry.entry_id)
     await async_cleanup_dreamview_claims_on_entry_removed(hass, entry.entry_id)
     effect_backend = get_effect_backend(hass)
     if effect_backend is not None:

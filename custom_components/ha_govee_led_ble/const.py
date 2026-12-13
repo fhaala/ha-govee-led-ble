@@ -763,6 +763,8 @@ class ModelProfile:
     segment_colour_mode_ambiguous: bool = False
     static_palette_recovery: bool = False
     static_palette_readback_in_effects: bool = False
+    # A verified static bank can requalify a previously authored shutdown snapshot.
+    static_restart_history: bool = False
     supports_compound_static_recovery: bool = False
     configured_string_counts: tuple[int, ...] = ()
     bulbs_per_string: int = 0
@@ -1903,6 +1905,7 @@ MODEL_PROFILES: dict[str, ModelProfile] = {
         ),
         music_selector_only=True,
         music_resident_switch_without_static_history=True,
+        static_restart_history=True,
         music_readback_fields=frozenset({"sensitivity"}),
         effect_workflows=frozenset({"native_scenes", "native_music"}),
     ),
