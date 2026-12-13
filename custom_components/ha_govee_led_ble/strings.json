@@ -48,6 +48,7 @@
       "source_1_enabled": {"name": "Light source 2 enabled"}
     },
     "number": {
+      "music_sensitivity_level": {"name": "Music sensitivity"},
       "local_volume": {"name": "Speaker volume"},
       "projector_aurora_movement": {"name": "Aurora movement"},
       "projector_aurora_effect_speed": {"name": "Aurora effect speed"},

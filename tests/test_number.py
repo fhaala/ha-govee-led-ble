@@ -1,7 +1,7 @@
 """Shared native number validation and device dispatch."""
 
 from types import SimpleNamespace
-from unittest.mock import call
+from unittest.mock import AsyncMock, call
 
 import pytest
 from bleak.exc import BleakError
@@ -41,3 +41,78 @@ async def test_native_level_validation_and_dispatch(mock_coordinator, entity_typ
         expected = f"operation={entity_type.__name__} model={mock_coordinator.model} failure={error.__name__}"
         assert expected in caplog.text
         assert "device failure" not in caplog.text and mock_coordinator.address not in caplog.text
+
+
+async def test_selector_only_music_sensitivity_number(mock_coordinator):
+    from custom_components.ha_govee_led_ble.const import device_profile
+    from custom_components.ha_govee_led_ble.coordinator_status import ParsedMode
+    from custom_components.ha_govee_led_ble.number import GoveeBLEMusicSensitivity
+
+    c = mock_coordinator
+    c.profile = device_profile("H16B0", 1, 3)
+    c.is_on = True
+    c.color_mode = ParsedMode.MUSIC
+    c.music_mode = "rhythm"
+    c.music_sensitivity = 47
+    c.source_field_fresh.side_effect = None
+    c.source_field_fresh.return_value = True
+    c.control_state_uncertain.side_effect = None
+    c.control_state_uncertain.return_value = False
+    c.async_set_music_sensitivity_level = AsyncMock()
+    entity = GoveeBLEMusicSensitivity(SimpleNamespace(runtime_data=c))
+    assert entity.unique_id == "aabbccddeeff_music_sensitivity_level"
+    assert (entity.native_min_value, entity.native_max_value, entity.native_value) == (0, 99, 47)
+    c.music_sensitivity = 80
+    assert entity.native_value == 80
+    await entity.async_set_native_value(20)
+    c.async_set_music_sensitivity_level.assert_awaited_once_with(20)
+    c.async_set_music_sensitivity_level.reset_mock()
+    for value in (-1, 100, 20.5):
+        with pytest.raises(ServiceValidationError):
+            await entity.async_set_native_value(value)
+    c.async_set_music_sensitivity_level.assert_not_awaited()
+    c.music_mode = "paired"
+    assert entity.native_value is None
+    c.music_mode = "rhythm"
+    c.source_field_fresh.return_value = False
+    assert entity.native_value is None
+    c.source_field_fresh.return_value = True
+    c.control_state_uncertain.return_value = True
+    assert entity.native_value is None
+    c.control_state_uncertain.return_value = False
+    c.color_mode = ParsedMode.COLOUR
+    assert entity.native_value is None
+
+
+async def test_selector_only_sensitivity_write_checks_readback(hass, monkeypatch):
+    from custom_components.ha_govee_led_ble import coordinator as module
+    from custom_components.ha_govee_led_ble.const import device_profile
+    from custom_components.ha_govee_led_ble.coordinator_status import ParsedMode
+
+    c = module.GoveeBLECoordinator(hass, "11:22:33:44:55:66", "H16B0", configuration_url=None)
+    c.profile = device_profile("H16B0", 1, 3)
+    c.is_on = True
+    c.color_mode = ParsedMode.MUSIC
+    c.music_mode = "rhythm"
+    c.music_sensitivity = 11
+    monkeypatch.setattr(c, "source_field_fresh", lambda field: True)
+    monkeypatch.setattr(c, "control_state_uncertain", lambda *fields: False)
+    observe = AsyncMock(return_value=True)
+    monkeypatch.setattr(c, "async_observe_effect", observe)
+    writer = AsyncMock()
+    monkeypatch.setattr(module, "async_send_guarded_command", writer)
+    await c.async_set_music_sensitivity_level(20)
+    packet = writer.await_args.args[1]
+    assert packet[:5] == bytes.fromhex("3305137214")
+    assert packet[5:19] == bytes(14)
+    assert observe.await_count == 2
+    assert observe.await_args.args[0]["music_sensitivity"] == 20
+    writer.reset_mock()
+    observe.return_value = None
+    with pytest.raises(ValueError):
+        await c.async_set_music_sensitivity_level(80)
+    writer.assert_not_awaited()
+    c.music_mode = "paired"
+    with pytest.raises(ValueError):
+        await c.async_set_music_sensitivity_level(80)
+    writer.assert_not_awaited()

@@ -4,7 +4,7 @@ from collections.abc import Awaitable, Callable
 from functools import partial
 
 from bleak.exc import BleakError
-from homeassistant.components.number import NumberEntity
+from homeassistant.components.number import NumberEntity, NumberMode
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
@@ -12,6 +12,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import GoveeBLEConfigEntry
 from .const import DOMAIN
+from .coordinator_status import ParsedMode
 from .entity import GoveeBLEEntity
 from .low_blue_light import Setting
 from .projector import ProjectorControl
@@ -33,6 +34,15 @@ async def async_setup_entry(
     added: set[str] = set()
 
     def add_qualified() -> None:
+        profile = entry.runtime_data.profile
+        if (
+            "music_sensitivity_level" not in added
+            and profile.music_selector_only
+            and profile.music_modes
+            and "sensitivity" in profile.music_readback_fields
+        ):
+            added.add("music_sensitivity_level")
+            async_add_entities([GoveeBLEMusicSensitivity(entry)])
         if "local_volume" not in added and entry.runtime_data.profile.local_volume_range is not None:
             added.add("local_volume")
             async_add_entities([GoveeBLELocalVolume(entry)])
@@ -67,6 +77,46 @@ class _GoveeBLELevel(GoveeBLEEntity, NumberEntity):
             await self._async_latest(partial(write, int(value)))
         except (BleakError, ValueError, TimeoutError) as error:
             raise HomeAssistantError(translation_domain=DOMAIN, translation_key="device_command_failed") from error
+
+
+class GoveeBLEMusicSensitivity(_GoveeBLELevel):
+    """Live sensitivity of a qualified selector-only music mode."""
+
+    _attr_translation_key = "music_sensitivity_level"
+    _attr_mode = NumberMode.SLIDER
+
+    @property
+    def native_min_value(self) -> float:
+        return self.coordinator.profile.music_sensitivity_min
+
+    @property
+    def native_max_value(self) -> float:
+        return self.coordinator.profile.music_sensitivity_max
+
+    @property
+    def native_value(self) -> float | None:
+        coordinator = self.coordinator
+        profile = coordinator.profile
+        if (
+            profile.music_selector_only
+            and "sensitivity" in profile.music_readback_fields
+            and coordinator.is_on
+            and coordinator.color_mode is ParsedMode.MUSIC
+            and coordinator.music_mode in profile.music_modes
+            and coordinator.source_field_fresh("color_mode")
+            and coordinator.source_field_fresh("music_sensitivity")
+            and not coordinator.control_state_uncertain("is_on", "color_mode", "music_mode", "music_sensitivity")
+            and self.native_min_value <= coordinator.music_sensitivity <= self.native_max_value
+        ):
+            return coordinator.music_sensitivity
+        return None
+
+    @property
+    def available(self) -> bool:
+        return super().available and self.native_value is not None
+
+    async def async_set_native_value(self, value: float) -> None:
+        await self._async_set_level(value, self.coordinator.async_set_music_sensitivity_level)
 
 
 class GoveeBLELowBlueLightLevel(_GoveeBLELevel):

@@ -60,7 +60,7 @@ from .const import (
 )
 from .control_arbiter import BLEControlArbiter, ControlIntent, LatestRequests, PreviewAdmission, async_control_intent
 from .coordinator_configured_identity import _ConfiguredIdentityMixin
-from .coordinator_control import ControlWriteRequest
+from .coordinator_control import ControlWriteRequest, async_send_guarded_command
 from .coordinator_dreamview import DreamviewClaimedError, _DreamviewMixin, is_dreamview_claimed
 from .coordinator_expectations import effect_expectation_matches, expectations_from_packet, parse_write_state
 from .coordinator_identity import InitialDeviceIdentity, PactIdentityState
@@ -102,6 +102,7 @@ from .generated_protocol_adapter import (
     build_hdmi_input,
     build_hdr_contrast_query,
     build_ic_refresh,
+    build_music_mode,
     build_native_camera_control,
     build_native_camera_control_query,
     build_pact_query,
@@ -133,6 +134,7 @@ from .light_commands import (
     ParsedStaticWrite,
 )
 from .low_blue_light import LowBlueLightState
+from .music_protocol import music_code_for
 from .native_profile_controls import (
     ProfileWriter,
 )
@@ -3869,6 +3871,54 @@ class GoveeBLECoordinator(
 
     async def async_set_configured_strings(self, count: int) -> None:
         await self._async_change_installation((build_configured_strings(count, self.profile),), expected_strings=count)
+
+    async def async_set_music_sensitivity_level(self, value: int) -> None:
+        """Change only the active selector's sensitivity, with fresh readback."""
+        await self._async_supersede_effect_preview()
+        async with async_control_intent(self, ControlIntent.USER):
+            profile = self.profile
+            slug = self.music_mode
+            if (
+                not profile.music_selector_only
+                or "sensitivity" not in profile.music_readback_fields
+                or slug not in profile.music_modes
+                or self.color_mode is not ParsedMode.MUSIC
+                or not self.is_on
+                or type(value) is not int
+                or not profile.music_sensitivity_min <= value <= profile.music_sensitivity_max
+            ):
+                raise ValueError("Sensitivity requires an active supported music mode")
+            current = {"is_on": True, "music_mode": slug, "color_mode": ParsedMode.MUSIC}
+            if await self.async_observe_effect(current) is not True:
+                raise ValueError("Current music mode could not be verified")
+            token = self._notification_token
+
+            def guard() -> None:
+                if (
+                    not same_control_profile(self.profile, profile)
+                    or self._notification_token is not token
+                    or self.music_mode != slug
+                    or self.color_mode is not ParsedMode.MUSIC
+                    or not self.is_on
+                    or not self.source_field_fresh("color_mode")
+                    or self.control_state_uncertain("is_on", "color_mode", "music_mode")
+                ):
+                    raise ValueError("Active music mode changed before sensitivity write")
+
+            guard()
+            packet = build_music_mode(
+                music_code_for(self.model, slug, profile=profile), value, None, False, self.model, profile=profile
+            )
+            expected = {**current, "music_sensitivity": value}
+            await async_send_guarded_command(
+                self, packet, prepared_profile=profile, write_guard=guard,
+                state_values={"music_sensitivity": value}, expected_values=expected,
+            )
+            if await self.async_observe_effect(expected) is not True:
+                self._unconfirmed_state_fields.add("music_sensitivity")
+                self.async_set_updated_data(self.data)
+                raise ValueError("Device did not confirm music sensitivity")
+            self.async_set_updated_data(self.data)
 
     async def async_refresh_ic(self) -> None:
         await self._async_change_installation((build_ic_refresh(self.profile),))
