@@ -54,6 +54,7 @@ async def investigate(
     test_music_selector: bool = False,
     test_music_modes: bool = False,
     test_music_activation: bool = False,
+    test_more_music_modes: bool = False,
 ) -> None:
     report["stage"] = "load_runtime"
     crypto, transport = load_runtime()
@@ -168,7 +169,7 @@ async def investigate(
 
             initial_power = await read(1, "initial_power")
             initial_brightness = await read(4, "initial_brightness")
-            if any((inspect_mode, inspect_segments, inspect_sources, test_sources, test_rgb, test_kelvin, test_scenes, map_sources, test_last_source, test_zone_values, test_music_selector, test_music_modes, test_music_activation)):
+            if any((inspect_mode, inspect_segments, inspect_sources, test_sources, test_rgb, test_kelvin, test_scenes, map_sources, test_last_source, test_zone_values, test_music_selector, test_music_modes, test_music_activation, test_more_music_modes)):
                 report["stage"] = "mode_inspection"
                 report["mode_queries"] = []
                 # Candidate status selectors from status_query.ksy. This is
@@ -194,7 +195,7 @@ async def investigate(
                                 break
                     except TimeoutError:
                         entry["result"] = "no_matching_reply"
-            if test_music_selector or test_music_modes or test_music_activation:
+            if test_music_selector or test_music_modes or test_music_activation or test_more_music_modes:
                 report["stage"] = "music_selector_test"
                 initial = report["mode_queries"]
                 prefixes = [item.get("mode_reply_prefix", "") for item in initial]
@@ -236,7 +237,7 @@ async def investigate(
                     entry: dict[str, Any] = {"mode_code": code, "sensitivity": value, "request": packet.hex()}
                     report["music_selector_tests"].append(entry)
                     await client.write_gatt_char(write_char, session.encode(packet), response=False)
-                    await asyncio.sleep(3)
+                    await asyncio.sleep(6 if test_more_music_modes and code != 0x51 else 3)
                     reply = await music_readback()
                     expected = baseline[:4] + bytes((value,)) + baseline[5:] + bytes(7)
                     entry["readback"] = None if reply is None else reply.hex()
@@ -268,7 +269,36 @@ async def investigate(
                     return bool(entry["verified"])
 
                 try:
-                    if test_music_activation:
+                    if test_more_music_modes:
+                        report["stage"] = "extended_music_activation_test"
+                        # IDs independently read from the H16B0 after owner app selection.
+                        # Neither the paired/custom mode nor any companion upload is attempted.
+                        for name, code in (
+                            ("Rhythmus", 0x72),
+                            ("Mischen", 0x4F),
+                            ("Fantasie", 0x74),
+                            ("Tupfen", 0x83),
+                            ("Spritzen", 0x84),
+                            ("Federn", 0x85),
+                            ("Bouncen", 0x86),
+                            ("spruehen", 0x87),
+                            ("Fackel", 0x50),
+                            ("Trennung", 0x89),
+                        ):
+                            print(f"Statisches Blau vor Musikmodus {name}", file=sys.stderr, flush=True)
+                            if not await set_static_blue():
+                                report["result"] = "static_mode_readback_mismatch"
+                                break
+                            print(f"Musikmodus {name} testen, optische Reaktion beobachten.", file=sys.stderr, flush=True)
+                            if not await set_music(sensitivity, code, exact=False):
+                                report["result"] = "extended_music_activation_readback_mismatch"
+                                break
+                            if not await set_music(sensitivity):
+                                report["result"] = "music_mode_return_readback_mismatch"
+                                break
+                        else:
+                            report["result"] = "extended_music_activation_verified"
+                    elif test_music_activation:
                         report["stage"] = "music_activation_test"
                         for name, code in (("Luminous", 0x51), ("Touching", 0x73), ("Hopping", 0x33)):
                             print("Statisches Blau testen; danach Musikmodus " + name, file=sys.stderr, flush=True)
@@ -919,6 +949,7 @@ def main() -> None:
     options.add_argument("--test-music-selector", action="store_true", help="Opt-in Luminous sensitivity-only probe, no palette upload; restore sensitivity")
     options.add_argument("--test-music-modes", action="store_true", help="Opt-in selector-only Touching/Hopping switches from Luminous, restore original selector")
     options.add_argument("--test-music-activation", action="store_true", help="Opt-in static-blue to observed music selectors, restore Luminous")
+    options.add_argument("--test-more-music-modes", action="store_true", help="Opt-in static-blue activation of ten observed H16B0 music modes; restore Luminous")
     args = parser.parse_args()
     report: dict[str, Any] = {"sku": "H16B0", "control_test": args.controls}
     try:
@@ -939,6 +970,7 @@ def main() -> None:
                 test_music_selector=args.test_music_selector,
                 test_music_modes=args.test_music_modes,
                 test_music_activation=args.test_music_activation,
+                test_more_music_modes=args.test_more_music_modes,
             )
         )
     except Exception as exc:
