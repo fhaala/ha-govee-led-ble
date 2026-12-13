@@ -1403,11 +1403,14 @@ class GoveeBLELight(_GoveeLightServicesMixin, GoveeBLEEntity, RestoreEntity, Lig
         # A resident H16B0 music selector does not rewrite the retained static
         # palette. Only an effect-only native selection may take this route;
         # combined requests, saved effects and previews retain normal admission.
-        if kwargs.keys() == {ATTR_EFFECT} and active_workspace is None:
-            selected = resolve_effect_selector(
-                self._selector_entries(profile=self.coordinator.native_presentation_profile),
-                str(kwargs[ATTR_EFFECT]),
-            )
+        if self.coordinator.model == "H16B0" and kwargs.keys() == {ATTR_EFFECT} and active_workspace is None:
+            try:
+                selected = resolve_effect_selector(
+                    self._selector_entries(profile=self.coordinator.native_presentation_profile),
+                    str(kwargs[ATTR_EFFECT]),
+                )
+            except EffectValidationError:
+                selected = None
             if (
                 selected is not None
                 and selected.source == "music"
