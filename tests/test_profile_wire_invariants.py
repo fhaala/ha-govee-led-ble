@@ -442,7 +442,9 @@ def _status_music_enum(profile: ModelProfile):
         return protocol_core.H60b2MusicBody.MusicMode
     if profile.status_grammar == "H1771":
         return protocol_core.H1771MusicBody.MusicMode
-    if profile.status_grammar in {"H607C", "H16B0"}:
+    if profile.status_grammar == "H16B0":
+        return protocol_core.H16b0MusicWrite.MusicMode
+    if profile.status_grammar == "H607C":
         return protocol_core.H607cMusicWrite.MusicMode
     if profile.status_grammar == "H705A":
         return protocol_core.H705aMusicWrite.MusicMode

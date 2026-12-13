@@ -22,6 +22,7 @@ H8604MusicWrite = load_generated_class("h8604_music_write", "H8604MusicWrite")
 H6076MusicBody = load_generated_class("h6076_music_body", "H6076MusicBody")
 H6076MusicWrite = load_generated_class("h6076_music_write", "H6076MusicWrite")
 H607cMusicWrite = load_generated_class("h607c_music_write", "H607cMusicWrite")
+H16b0MusicWrite = load_generated_class("h16b0_music_write", "H16b0MusicWrite")
 H7025MusicBody = load_generated_class("h7025_music_body", "H7025MusicBody")
 H7025MusicWrite = load_generated_class("h7025_music_write", "H7025MusicWrite")
 
@@ -83,6 +84,7 @@ MUSIC_MODE_CODES_BY_MODEL: Final[Mapping[str, Mapping[str, int]]] = MappingProxy
         "H6076": _H6076_MODE_CODES,
         "H6072": _H6076_MODE_CODES,
         "H607C": MappingProxyType({mode.name: int(mode) for mode in H607cMusicWrite.MusicMode}),
+        "H16B0": MappingProxyType({mode.name: int(mode) for mode in H16b0MusicWrite.MusicMode}),
         "H7025": MappingProxyType({mode.name: int(mode) for mode in H7025MusicWrite.MusicMode}),
         "H705A": MappingProxyType({mode.name: int(mode) for mode in H705aMusicWrite.MusicMode}),
         "H6179": _H6179_MODE_CODES,
@@ -146,6 +148,7 @@ _MUSIC_PARAMETER_WRITE_CODES_BY_MODEL: Final[Mapping[str, frozenset[int]]] = Map
         "H6076": frozenset(int(mode) for mode in H6076MusicBody.MusicMode),
         "H6072": frozenset(int(mode) for mode in H6076MusicBody.MusicMode),
         "H607C": frozenset(int(mode) for mode in H607cMusicWrite.MusicMode),
+        "H16B0": frozenset(),
         "H7025": frozenset(int(mode) for mode in H7025MusicBody.MusicMode),
         "H705A": frozenset(int(mode) for mode in H705aMusicWrite.MusicMode if mode.name != "energetic"),
         "H6179": frozenset(),

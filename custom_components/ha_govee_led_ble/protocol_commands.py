@@ -26,6 +26,7 @@ from .protocol_core import (
     H605cVideoCommand,
     H607cCommandWrite,
     H607cMusicWrite,
+    H16b0MusicWrite,
     H1771CommandWrite,
     H1771MusicBody,
     H6046CommandWrite,
@@ -869,7 +870,8 @@ def build_music_mode(
         root = root_type()
         root.header = b"\x33\x05\x13"
         root.selector = _child(root_type.MusicSelector, root)
-        root.selector.mode_id = (H607cMusicWrite if root_type is H607cMusicWrite else H60b2MusicBody).MusicMode(mode_id)
+        mode_enum = root_type.MusicMode if root_type in (H607cMusicWrite, H16b0MusicWrite) else H60b2MusicBody.MusicMode
+        root.selector.mode_id = mode_enum(mode_id)
         root.selector.sensitivity = sensitivity
         root.selector.unknown_tail = bytes(14)
         return _serialize_xor(root)

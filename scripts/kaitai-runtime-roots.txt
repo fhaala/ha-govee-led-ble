@@ -103,6 +103,7 @@ speculative/h607c_control
 speculative/h607c_status_query
 speculative/h607c_status_reply
 h16b0_status_reply
+h16b0_music_write
 speculative/h607c_command_ack
 speculative/h607c_music_write
 speculative/h607c_music_body

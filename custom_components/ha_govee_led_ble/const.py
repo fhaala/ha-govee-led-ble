@@ -328,6 +328,7 @@ _GRAMMAR_TRAITS: Mapping[str, frozenset[str]] = {
             "workshop_scene_type",
         }
     ),
+    "H16B0": frozenset({"native_music_selector"}),
     "H607C": frozenset(
         {
             "common_static",
@@ -1889,9 +1890,15 @@ MODEL_PROFILES: dict[str, ModelProfile] = {
         ),
         scene_requires_upload_ack=True,
         effect_retry_after_upload=False,
-        music_grammar="H607C",
-        music_modes=("luminous", "touching", "hopping"),
-        readback_music_modes=("luminous", "touching", "hopping", "paired"),
+        music_grammar="H16B0",
+        music_modes=(
+            "luminous", "touching", "hopping", "rhythm", "fusion", "fantasy", "stippling",
+            "splash", "spring", "bounce", "spray", "torch", "separation",
+        ),
+        readback_music_modes=(
+            "luminous", "touching", "hopping", "rhythm", "fusion", "fantasy", "stippling",
+            "splash", "spring", "bounce", "spray", "torch", "separation", "paired",
+        ),
         music_selector_only=True,
         music_readback_fields=frozenset({"sensitivity"}),
         effect_workflows=frozenset({"native_scenes", "native_music"}),

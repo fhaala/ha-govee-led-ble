@@ -474,6 +474,7 @@ H16b0StatusReply = load_generated_class("h16b0_status_reply", "H16b0StatusReply"
 H607cStatusReply = load_generated_class("h607c_status_reply", "H607cStatusReply")
 H607cCommandAck = load_generated_class("h607c_command_ack", "H607cCommandAck")
 H607cMusicWrite = load_generated_class("h607c_music_write", "H607cMusicWrite")
+H16b0MusicWrite = load_generated_class("h16b0_music_write", "H16b0MusicWrite")
 H607cMusicBody = load_generated_class("h607c_music_body", "H607cMusicBody")
 H607cEffectUpload = load_generated_class("h607c_effect_upload", "H607cEffectUpload")
 H607cDiyBody = load_generated_class("h607c_diy_body", "H607cDiyBody")
@@ -624,6 +625,7 @@ _MUSIC_WRITE_ROOTS = {
     "H60B2": ("h60b2_music_write", H60b2MusicWrite),
     "H6072": ("h6072_music_write", H6072MusicWrite),
     "H607C": ("h607c_music_write", H607cMusicWrite),
+    "H16B0": ("h16b0_music_write", H16b0MusicWrite),
     "H6097": ("h6097_music_write", H6097MusicWrite),
     "H6076": ("h6076_music_write", H6076MusicWrite),
     "H66A0": ("h66a0_music_write", H66a0MusicWrite),

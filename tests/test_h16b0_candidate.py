@@ -402,11 +402,53 @@ def test_h16b0_music_rejects_unqualified_selector_and_palette():
     from custom_components.ha_govee_led_ble.transport import fragment_a3
 
     profile = device_profile("H16B0", 1, 3)
-    assert profile.music_modes == ("luminous", "touching", "hopping")
-    for packet in (frame("330513821c"), frame("3305135164"), frame("330513511c01"),
+    assert profile.music_modes == (
+        "luminous", "touching", "hopping", "rhythm", "fusion", "fantasy", "stippling",
+        "splash", "spring", "bounce", "spray", "torch", "separation",
+    )
+    for packet in (frame("330513821c"), frame("330513ff1c"), frame("3305135164"), frame("330513511c01"),
                    fragment_a3(0x41, bytes.fromhex("5101ff0000"))[0]):
         with pytest.raises(ValueError):
             adapter.require_profile_packet(packet, profile)
     with pytest.raises(ValueError):
         prepare_music_profile_writes("H16B0", "luminous", 28, None, False, {}, profile=profile,
                                      palette=[(255, 0, 0)])
+
+
+@pytest.mark.parametrize(("slug", "code", "wire"), [
+    ("rhythm", 0x72, "330513720b00000000000000000000000000005c"),
+    ("fusion", 0x4F, "3305134f0b000000000000000000000000000061"),
+    ("fantasy", 0x74, "330513740b00000000000000000000000000005a"),
+    ("stippling", 0x83, "330513830b0000000000000000000000000000ad"),
+    ("splash", 0x84, "330513840b0000000000000000000000000000aa"),
+    ("spring", 0x85, "330513850b0000000000000000000000000000ab"),
+    ("bounce", 0x86, "330513860b0000000000000000000000000000a8"),
+    ("spray", 0x87, "330513870b0000000000000000000000000000a9"),
+    ("torch", 0x50, "330513500b00000000000000000000000000007e"),
+    ("separation", 0x89, "330513890b0000000000000000000000000000a7"),
+])
+def test_h16b0_extended_music_selector_matches_owner_capture(slug, code, wire):
+    from custom_components.ha_govee_led_ble.coordinator_status import ParsedMode, parse_color_mode
+    from custom_components.ha_govee_led_ble.music_commands import prepare_music_profile_writes
+    from custom_components.ha_govee_led_ble.music_protocol import music_mode_has_parameter_write
+
+    profile = device_profile("H16B0", 1, 3)
+    sequence = prepare_music_profile_writes("H16B0", slug, 11, None, False, {}, profile=profile)
+    assert sequence.body is None
+    packets = tuple(packet for packet, _ in sequence.writes)
+    assert packets == (adapter.build_power(True, "H16B0", profile=profile), bytes.fromhex(wire))
+    assert not music_mode_has_parameter_write("H16B0", code, profile=profile)
+    adapter.require_profile_packet(packets[-1], profile)
+    for tail in ("08015dff110000", "07000000ff0000", "0000ff00000000", "0700ff00000000"):
+        result = adapter.parse_status_result(
+            frame(f"aa0513{code:02x}0b{tail}"), "H16B0", profile=profile
+        )
+        parsed = parse_color_mode(result.parsed, "H16B0", profile=profile)
+        assert parsed.mode is ParsedMode.MUSIC
+        assert parsed.music_mode == slug and parsed.music_sensitivity == 11
+        assert not parsed.music_color_present
+    with pytest.raises(ValueError):
+        adapter.require_profile_packet(packets[-1], device_profile("H16B0", 1, 1))
+    if code in (0x50, 0x86, 0x87, 0x89):
+        with pytest.raises(ValueError):
+            adapter.require_profile_packet(packets[-1], device_profile("H607C", 1, 3))
