@@ -3968,6 +3968,72 @@ class GoveeBLECoordinator(
                 raise
             self.async_set_updated_data(self.data or {})
 
+    def can_switch_retained_music(self, slug: str) -> bool:
+        """Only native H16B0 selector changes without an available static baseline."""
+        return (
+            self.model == "H16B0"
+            and self.profile.music_grammar == "H16B0"
+            and self.profile.music_selector_only
+            and not self.profile.basic_controls_only
+            and self.profile.command_operation_supported("music")
+            and "sensitivity" in self.profile.music_readback_fields
+            and self.is_on
+            and self.color_mode is ParsedMode.MUSIC
+            and self.music_mode in self.profile.music_modes
+            and slug in self.profile.music_modes
+            and self._pre_mode_snapshot is None
+            and self._incomplete_static_exit is None
+            and self._mode_transition is None
+        )
+
+    async def async_switch_retained_music(self, slug: str) -> None:
+        """Switch an observed resident selector without claiming static recovery."""
+        await self._async_supersede_effect_preview()
+        async with async_control_intent(self, ControlIntent.USER):
+            if not self.can_switch_retained_music(slug):
+                raise ValueError("Resident music switch is not available")
+            profile = self.profile
+            previous = self.music_mode
+            async with self._lock:
+                await self._ensure_connected()
+            current = {"is_on": True, "color_mode": ParsedMode.MUSIC, "music_mode": previous}
+            if await self.async_observe_effect(current) is not True:
+                raise ValueError("Current music mode could not be verified")
+            token = self._notification_token
+            sensitivity = self.observed_music_sensitivity
+
+            def guard() -> None:
+                if (
+                    not self.can_switch_retained_music(slug)
+                    or not same_control_profile(self.profile, profile)
+                    or self._notification_token is not token
+                    or self.music_mode != previous
+                    or not self.source_field_fresh("color_mode")
+                    or not self.source_field_fresh("music_sensitivity")
+                    or sensitivity is None
+                    or self.observed_music_sensitivity != sensitivity
+                    or self.control_state_uncertain("is_on", "color_mode", "music_mode", "music_sensitivity")
+                ):
+                    raise ValueError("Resident music selector changed before write")
+
+            guard()
+            assert sensitivity is not None
+            packet = build_music_mode(
+                music_code_for(self.model, slug, profile=profile),
+                sensitivity, None, False, self.model, profile=profile,
+            )
+            expected = {**current, "music_mode": slug, "music_sensitivity": sensitivity}
+            try:
+                await async_send_guarded_command(self, packet, prepared_profile=profile, write_guard=guard)
+                if await self.async_observe_effect(expected) is not True:
+                    raise ValueError("Device did not confirm resident music switch")
+            except (BleakError, ValueError, TimeoutError, asyncio.CancelledError):
+                self._observed_music_sensitivity = None
+                self._unconfirmed_state_fields.update(("color_mode", "music_mode", "music_sensitivity"))
+                self.async_set_updated_data(self.data or {})
+                raise
+            self.async_set_updated_data(self.data or {})
+
     async def async_refresh_ic(self) -> None:
         await self._async_change_installation((build_ic_refresh(self.profile),))
 

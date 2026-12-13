@@ -1400,6 +1400,24 @@ class GoveeBLELight(_GoveeLightServicesMixin, GoveeBLEEntity, RestoreEntity, Lig
                 kwargs, clear_workspace=clear_workspace, native_write_guard=native_write_guard
             )
             return
+        # A resident H16B0 music selector does not rewrite the retained static
+        # palette. Only an effect-only native selection may take this route;
+        # combined requests, saved effects and previews retain normal admission.
+        if kwargs.keys() == {ATTR_EFFECT} and active_workspace is None:
+            selected = resolve_effect_selector(
+                self._selector_entries(profile=self.coordinator.native_presentation_profile),
+                str(kwargs[ATTR_EFFECT]),
+            )
+            if (
+                selected is not None
+                and selected.source == "music"
+                and self.coordinator.can_switch_retained_music(selected.value)
+            ):
+                await self._async_supersede_preview()
+                await self.coordinator.async_switch_retained_music(selected.value)
+                self._clear_active_effect_origin()
+                self._notify_state_changed()
+                return
         effect_guards: list[Callable[[], None]] = []
         resident_video: list[ResidentVideoSelection] = []
         prepared_effect = (

@@ -162,3 +162,57 @@ def test_music_sensitivity_presentation_retains_confirmed_idle_value(hass):
     c.color_mode = ParsedMode.COLOUR
     c._mark_received(StatusDomain.COLOUR_MODE, "color_mode")
     assert c.observed_music_sensitivity is None
+
+
+async def test_h16b0_resident_music_switch_without_static_history(hass, monkeypatch):
+    from custom_components.ha_govee_led_ble import coordinator as module
+    from custom_components.ha_govee_led_ble.const import device_profile
+    from custom_components.ha_govee_led_ble.coordinator_status import ParsedMode, ParsedColorModeResponse, StatusDomain
+
+    c = module.GoveeBLECoordinator(hass, "11:22:33:44:55:66", "H16B0", configuration_url=None)
+    c.profile = device_profile("H16B0", 1, 3)
+    c.is_on = True
+    c.color_mode = ParsedMode.MUSIC
+    c.music_mode = "luminous"
+    c.music_sensitivity = 21
+    c._mark_received(StatusDomain.COLOUR_MODE, "color_mode", "music_mode", "music_sensitivity")
+    monkeypatch.setattr(c, "source_field_fresh", lambda field: True)
+    monkeypatch.setattr(c, "control_state_uncertain", lambda *fields: False)
+    monkeypatch.setattr(c, "_ensure_connected", AsyncMock())
+    observe = AsyncMock(return_value=True)
+    monkeypatch.setattr(c, "async_observe_effect", observe)
+
+    async def write(coordinator, packet, **kwargs):
+        kwargs["write_guard"]()
+        assert "state_values" not in kwargs and "expected_values" not in kwargs
+        assert packet.hex() == "3305135015000000000000000000000000000060"
+        coordinator._arm_expected(packet)
+        fields = coordinator._apply_color_mode_payload(
+            ParsedColorModeResponse(mode=ParsedMode.MUSIC, music_mode="torch",
+                                    music_sensitivity=21, music_color_present=False)
+        )
+        assert {"color_mode", "music_mode", "music_sensitivity"} <= set(fields)
+        coordinator._mark_received(StatusDomain.COLOUR_MODE, *fields)
+
+    writer = AsyncMock(side_effect=write)
+    monkeypatch.setattr(module, "async_send_guarded_command", writer)
+    assert c.can_switch_retained_music("torch")
+    await c.async_switch_retained_music("torch")
+    assert c.music_mode == "torch"
+    assert c.observed_music_sensitivity == 21
+    assert c._pre_mode_snapshot is None
+    assert observe.await_count == 2
+    assert observe.await_args.args[0]["music_mode"] == "torch"
+    assert observe.await_args.args[0]["music_sensitivity"] == 21
+    writer.reset_mock()
+    assert not c.can_switch_retained_music("paired")
+    c.color_mode = ParsedMode.COLOUR
+    assert not c.can_switch_retained_music("luminous")
+    with pytest.raises(ValueError):
+        await c.async_switch_retained_music("luminous")
+    writer.assert_not_awaited()
+    c.color_mode = ParsedMode.MUSIC
+    observe.return_value = False
+    with pytest.raises(ValueError):
+        await c.async_switch_retained_music("luminous")
+    writer.assert_not_awaited()
