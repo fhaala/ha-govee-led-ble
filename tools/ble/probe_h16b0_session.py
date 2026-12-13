@@ -55,6 +55,7 @@ async def investigate(
     test_music_modes: bool = False,
     test_music_activation: bool = False,
     test_more_music_modes: bool = False,
+    test_master_brightness: bool = False,
 ) -> None:
     report["stage"] = "load_runtime"
     crypto, transport = load_runtime()
@@ -169,7 +170,7 @@ async def investigate(
 
             initial_power = await read(1, "initial_power")
             initial_brightness = await read(4, "initial_brightness")
-            if any((inspect_mode, inspect_segments, inspect_sources, test_sources, test_rgb, test_kelvin, test_scenes, map_sources, test_last_source, test_zone_values, test_music_selector, test_music_modes, test_music_activation, test_more_music_modes)):
+            if any((inspect_mode, inspect_segments, inspect_sources, test_sources, test_rgb, test_kelvin, test_scenes, map_sources, test_last_source, test_zone_values, test_music_selector, test_music_modes, test_music_activation, test_more_music_modes, test_master_brightness)):
                 report["stage"] = "mode_inspection"
                 report["mode_queries"] = []
                 # Candidate status selectors from status_query.ksy. This is
@@ -418,8 +419,85 @@ async def investigate(
                     info["result"] = "no_matching_reply"
                 return info
 
-            if inspect_sources or test_sources or test_scenes or map_sources or test_last_source or test_zone_values:
+            if inspect_sources or test_sources or test_scenes or map_sources or test_last_source or test_zone_values or test_master_brightness:
                 report["candidate_device_info"] = await read_device_info()
+
+            if test_master_brightness:
+                # Compare the same ordinary master packet used by HA with the
+                # app-established mixed static baseline. No masked writes or power cycles.
+                report["stage"] = "master_brightness_test"
+                baseline = await read_segments()
+                report["baseline_segments"] = baseline
+
+                def segment_signature(pages: list[dict[str, Any]]) -> list[dict[str, Any]] | None:
+                    if len(pages) != 5 or any(
+                        p.get("group") != i or not p.get("checksum_valid")
+                        or len(p.get("candidate_slots", [])) != 4
+                        for i, p in enumerate(pages, 1)
+                    ):
+                        return None
+                    return [slot for p in pages for slot in p["candidate_slots"]][:17]
+
+                signature = segment_signature(baseline)
+                expected_levels = [40] * 8 + [60] * 9
+                modes = report["mode_queries"]
+                if (
+                    initial_power != 1
+                    or initial_brightness not in (20, 80)
+                    or len(modes) != 2
+                    or not all(
+                        m.get("checksum_valid")
+                        and m.get("mode_reply_prefix") == "aa0515000000000000000000"
+                        and m.get("tail_is_zero")
+                        for m in modes
+                    )
+                    or report["candidate_device_info"].get("reply_prefix")
+                        != f"aa0708{initial_brightness:02x}07"
+                    or signature is None
+                    or [slot["brightness"] for slot in signature] != expected_levels
+                    or any(slot["rgb"] != [0, 21, 255] for slot in signature)
+                    or session.rejected_frames
+                ):
+                    report["result"] = "unexpected_mixed_static_baseline_no_writes"
+                    report["rejected_frames"] = session.rejected_frames
+                    return
+                report["master_operations"] = []
+
+                async def set_master(value: int) -> bool:
+                    entry: dict[str, Any] = {"target": value}
+                    report["master_operations"].append(entry)
+                    print(f"Gesamthelligkeit {value}%: sichtbare Reaktion beobachten.", file=sys.stderr, flush=True)
+                    entry["request"] = await send(0x33, 4, value)
+                    await asyncio.sleep(3)
+                    entry["brightness"] = await read(4, "master_readback")
+                    entry["power"] = await read(1, "power_readback")
+                    entry["device_info"] = await read_device_info()
+                    entry["segments"] = await read_segments()
+                    entry["segments_unchanged"] = segment_signature(entry["segments"]) == signature
+                    entry["verified"] = (
+                        entry["brightness"] == value
+                        and entry["power"] == 1
+                        and entry["device_info"].get("reply_prefix") == f"aa0708{value:02x}07"
+                        and entry["segments_unchanged"]
+                        and not session.rejected_frames
+                    )
+                    return entry["verified"]
+
+                try:
+                    other = 80 if initial_brightness == 20 else 20
+                    report["result"] = (
+                        "master_readback_verified" if await set_master(other)
+                        else "master_readback_mismatch"
+                    )
+                finally:
+                    report["restored"] = False
+                    try:
+                        if client.is_connected and session.active:
+                            report["restored"] = await set_master(initial_brightness)
+                    except Exception as exc:
+                        report["restoration_error"] = type(exc).__name__
+                    report["rejected_frames"] = session.rejected_frames
+                return
 
             if test_sources or test_last_source:
                 report["stage"] = "source_toggle_test"
@@ -950,6 +1028,7 @@ def main() -> None:
     options.add_argument("--test-music-modes", action="store_true", help="Opt-in selector-only Touching/Hopping switches from Luminous, restore original selector")
     options.add_argument("--test-music-activation", action="store_true", help="Opt-in static-blue to observed music selectors, restore Luminous")
     options.add_argument("--test-more-music-modes", action="store_true", help="Opt-in static-blue activation of ten observed H16B0 music modes; restore Luminous")
+    options.add_argument("--test-master-brightness", action="store_true", help="Opt-in master-only brightness test of confirmed mixed static baseline; restore original master")
     args = parser.parse_args()
     report: dict[str, Any] = {"sku": "H16B0", "control_test": args.controls}
     try:
@@ -971,6 +1050,7 @@ def main() -> None:
                 test_music_modes=args.test_music_modes,
                 test_music_activation=args.test_music_activation,
                 test_more_music_modes=args.test_more_music_modes,
+                test_master_brightness=args.test_master_brightness,
             )
         )
     except Exception as exc:
