@@ -195,7 +195,6 @@ class _ActiveModeMixin(_CoordinatorBase):
         self._scene_code = None
         self._retained_scene_body = None
         self._pre_mode_snapshot: PriorControlState | None = None
-        self._restart_restored_snapshot: PriorControlState | None = None
         self._static_history_invalidated = False
         self._incomplete_static_exit: PriorControlState | None = None
         self._incomplete_static_recovery: PreparedStaticRecovery | None = None
@@ -233,7 +232,6 @@ class _ActiveModeMixin(_CoordinatorBase):
             or self._incomplete_static_exit is not None
         )
         self._pre_mode_snapshot = None
-        self._restart_restored_snapshot = None
         if keep_incomplete_exit and self._incomplete_static_exit is not None:
             return
         self._incomplete_static_exit = None

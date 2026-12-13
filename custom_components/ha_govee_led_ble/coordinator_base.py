@@ -203,7 +203,6 @@ class _CoordinatorBase(DataUpdateCoordinator[dict[str, Any]]):
     _profile_generation: int
     _authorization_generation: int
     _pre_mode_snapshot: PriorControlState | None
-    _restart_restored_snapshot: PriorControlState | None
     _static_history_invalidated: bool
     _incomplete_static_exit: PriorControlState | None
     _incomplete_static_recovery: PreparedStaticRecovery | None

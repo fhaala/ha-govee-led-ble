@@ -511,13 +511,6 @@ class _RecoveryMixin(_CoordinatorBase):
                 or not self.source_field_fresh("color_mode")
             ):
                 raise self._static_recovery_error()
-            if (
-                self._restart_restored_snapshot is not None
-                and self._pre_mode_snapshot is self._restart_restored_snapshot
-            ):
-                from .static_restart_history import async_recheck_restart_history
-
-                await async_recheck_restart_history(self._as_coordinator)
             static = self.static_mode_confirmed()
             history = self._pre_mode_snapshot
             snapshot = None if static else history or await self.async_prepare_static_baseline()
@@ -538,11 +531,6 @@ class _RecoveryMixin(_CoordinatorBase):
                         else self._selector_revision != selector_revision
                         or self._pre_mode_snapshot is not history
                         or (
-                            history is not None
-                            and history is self._restart_restored_snapshot
-                            and not self._restart_history_matches(history)
-                        )
-                        or (
                             history is None
                             and (
                                 (current := self._capture_retained_static_palette()) is None
@@ -555,11 +543,6 @@ class _RecoveryMixin(_CoordinatorBase):
                     raise self._static_recovery_error()
 
             return StaticOffGuard(check, snapshot if history is None else None)
-
-    def _restart_history_matches(self, state: PriorControlState) -> bool:
-        from .static_restart_history import retained_history_matches
-
-        return retained_history_matches(self._as_coordinator, state)
 
     def _static_history_profile_current(self, *, require_identity: bool = True) -> bool:
         profile = self._pre_mode_profile
@@ -737,13 +720,6 @@ class _RecoveryMixin(_CoordinatorBase):
             yield prepared
 
     async def async_prepare_static_baseline(self) -> PriorControlState:
-        if (
-            self._restart_restored_snapshot is not None
-            and self._pre_mode_snapshot is self._restart_restored_snapshot
-        ):
-            from .static_restart_history import async_recheck_restart_history
-
-            await async_recheck_restart_history(self._as_coordinator)
         transition = self._mode_transition
         allow_suspended_history = (
             transition is not None
