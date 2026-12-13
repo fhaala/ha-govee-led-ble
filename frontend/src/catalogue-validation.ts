@@ -37,6 +37,7 @@ import {
   MAX_CATALOGUE_BYTES,
   MAX_CATALOGUE_JSON_NODES,
   MAX_CUSTOM_CATALOGUE_BYTES,
+  MAX_CUSTOM_CATALOGUE_JSON_NODES,
   MAX_EFFECT_NAME_LENGTH,
   MAX_IDENTIFIER_LENGTH,
   PAINTED_EFFECT_IDS,
@@ -145,7 +146,7 @@ export function decodeCustomCataloguePayload(
     value,
     "custom-effect catalogue",
     MAX_CUSTOM_CATALOGUE_BYTES,
-    MAX_CATALOGUE_JSON_NODES,
+    MAX_CUSTOM_CATALOGUE_JSON_NODES,
   );
   const catalogue = objectValue(value, "custom-effect catalogue");
   const { models: modelPayloads, ...legacyPayload } = catalogue;

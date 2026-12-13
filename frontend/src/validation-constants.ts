@@ -16,6 +16,9 @@ export const MAX_USER_STATE_NAVIGATION_BYTES = 16_384;
 export const MAX_CATALOGUE_BYTES = 262_144;
 export const MAX_CUSTOM_CATALOGUE_BYTES = 1_048_576;
 export const MAX_CATALOGUE_JSON_NODES = 65_536;
+// The aggregate catalogue contains all supported models plus a legacy copy.
+// Keep the tighter per-model limit and the existing byte/depth/item bounds.
+export const MAX_CUSTOM_CATALOGUE_JSON_NODES = 81_920;
 export const PALETTE_CONFIG_RESERVED_MASK = 0x08;
 export const SCENE_TRAILING_PADDING_MAX = 0xff * 17;
 export const MOVEMENT_UNKNOWN_FLAGS_MASK = 0xe8;

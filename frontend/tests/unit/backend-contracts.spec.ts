@@ -55,7 +55,11 @@ function objectArray(value: unknown): JsonObject[] {
 }
 
 test("custom catalogue admission remains bounded with the complete model inventory", () => {
-  expect(() => decodeCustomCatalogue(responses.custom_catalogue)).not.toThrow();
+  const decoded = decodeCustomCatalogue(responses.custom_catalogue);
+  expect(decoded.models.H16B0.music_modes.map(({ id }) => id).sort()).toEqual([
+    "bounce", "fantasy", "fusion", "hopping", "luminous", "rhythm",
+    "separation", "splash", "spray", "spring", "stippling", "torch", "touching",
+  ]);
   const catalogue = cloneObject(responses.custom_catalogue);
   catalogue.excess = Array.from({ length: 100 }, () => Array(1024).fill(null));
   expect(() => decodeCustomCatalogue(catalogue)).toThrow(/custom-effect catalogue must not exceed .* JSON values/);
