@@ -183,21 +183,37 @@ async def test_h16b0_resident_music_switch_without_static_history(hass, monkeypa
     monkeypatch.setattr(c, "async_observe_effect", observe)
 
     async def write(coordinator, packet, **kwargs):
+        # Reproduce the nested context used by the real shared sequence writer.
         kwargs["write_guard"]()
-        assert "state_values" not in kwargs and "expected_values" not in kwargs
-        assert packet.hex() == "3305135015000000000000000000000000000060"
-        coordinator._arm_expected(packet)
-        fields = coordinator._apply_color_mode_payload(
-            ParsedColorModeResponse(mode=ParsedMode.MUSIC, music_mode="torch",
-                                    music_sensitivity=21, music_color_present=False)
-        )
-        assert {"color_mode", "music_mode", "music_sensitivity"} <= set(fields)
-        coordinator._mark_received(StatusDomain.COLOUR_MODE, *fields)
+        async with coordinator.async_mode_transition() as transition:
+            assert coordinator._mode_transition is transition
+            assert not coordinator.can_switch_retained_music("torch")
+            kwargs["write_guard"]()
+            # Superseding the owned transition must still prevent a write.
+            transition.superseded = True
+            with pytest.raises(ValueError, match="Resident music selector changed"):
+                kwargs["write_guard"]()
+            transition.superseded = False
+            assert "state_values" not in kwargs and "expected_values" not in kwargs
+            assert packet.hex() == "3305135015000000000000000000000000000060"
+            coordinator._arm_expected(packet)
+            fields = coordinator._apply_color_mode_payload(
+                ParsedColorModeResponse(mode=ParsedMode.MUSIC, music_mode="torch",
+                                        music_sensitivity=21, music_color_present=False)
+            )
+            assert {"color_mode", "music_mode", "music_sensitivity"} <= set(fields)
+            coordinator._mark_received(StatusDomain.COLOUR_MODE, *fields)
 
     writer = AsyncMock(side_effect=write)
     monkeypatch.setattr(module, "async_send_guarded_command", writer)
     assert c.can_switch_retained_music("torch")
+    async with c.async_mode_transition():
+        assert not c.can_switch_retained_music("torch")
+        with pytest.raises(ValueError, match="Resident music switch is not available"):
+            await c.async_switch_retained_music("torch")
+    writer.assert_not_awaited()
     await c.async_switch_retained_music("torch")
+    assert c._mode_transition is None
     assert c.music_mode == "torch"
     assert c.observed_music_sensitivity == 21
     assert c._pre_mode_snapshot is None

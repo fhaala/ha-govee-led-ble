@@ -3969,7 +3969,10 @@ class GoveeBLECoordinator(
             self.async_set_updated_data(self.data or {})
 
     def can_switch_retained_music(self, slug: str) -> bool:
-        """Only native H16B0 selector changes without an available static baseline."""
+        """Only native selector changes without history or another mode transaction."""
+        return self._mode_transition is None and self._resident_music_switch_eligible(slug)
+
+    def _resident_music_switch_eligible(self, slug: str) -> bool:
         return (
             self.profile.music_resident_switch_without_static_history
             and self.profile.music_selector_only
@@ -3982,7 +3985,6 @@ class GoveeBLECoordinator(
             and slug in self.profile.music_modes
             and self._pre_mode_snapshot is None
             and self._incomplete_static_exit is None
-            and self._mode_transition is None
         )
 
     async def async_switch_retained_music(self, slug: str) -> None:
@@ -4000,10 +4002,20 @@ class GoveeBLECoordinator(
                 raise ValueError("Current music mode could not be verified")
             token = self._notification_token
             sensitivity = self.observed_music_sensitivity
+            owned_transition = None
 
             def guard() -> None:
                 if (
-                    not self.can_switch_retained_music(slug)
+                    not self._resident_music_switch_eligible(slug)
+                    or self._mode_transition is not owned_transition
+                    or (
+                        owned_transition is not None
+                        and (
+                            owned_transition.owner is not asyncio.current_task()
+                            or owned_transition.purpose is not None
+                            or not owned_transition.current()
+                        )
+                    )
                     or not same_control_profile(self.profile, profile)
                     or self._notification_token is not token
                     or self.music_mode != previous
@@ -4023,7 +4035,12 @@ class GoveeBLECoordinator(
             )
             expected = {**current, "music_mode": slug, "music_sensitivity": sensitivity}
             try:
-                await async_send_guarded_command(self, packet, prepared_profile=profile, write_guard=guard)
+                # The shared sequence opens a mode transaction even for one packet.
+                # Own that exact transaction in advance, rather than rejecting our
+                # own guard or allowing an unrelated selection/recovery transaction.
+                async with self.async_mode_transition() as transition:
+                    owned_transition = transition
+                    await async_send_guarded_command(self, packet, prepared_profile=profile, write_guard=guard)
                 if await self.async_observe_effect(expected) is not True:
                     raise ValueError("Device did not confirm resident music switch")
             except (BleakError, ValueError, TimeoutError, asyncio.CancelledError):
