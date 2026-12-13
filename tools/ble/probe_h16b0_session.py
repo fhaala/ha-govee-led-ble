@@ -440,6 +440,10 @@ async def investigate(
 
                 signature = segment_signature(baseline)
                 expected_levels = [40] * 8 + [60] * 9
+                # Previously qualified source flags: 07 both, 05 base only, 03 pole only.
+                info = report["candidate_device_info"]
+                flags = info.get("reply_prefix", "")[-2:]
+                report["source_flags"] = flags
                 modes = report["mode_queries"]
                 if (
                     initial_power != 1
@@ -451,8 +455,9 @@ async def investigate(
                         and m.get("tail_is_zero")
                         for m in modes
                     )
-                    or report["candidate_device_info"].get("reply_prefix")
-                        != f"aa0708{initial_brightness:02x}07"
+                    or not info.get("checksum_valid")
+                    or flags not in {"03", "05", "07"}
+                    or info.get("reply_prefix") != f"aa0708{initial_brightness:02x}{flags}"
                     or signature is None
                     or [slot["brightness"] for slot in signature] != expected_levels
                     or any(slot["rgb"] != [0, 21, 255] for slot in signature)
@@ -468,7 +473,7 @@ async def investigate(
                     report["master_operations"].append(entry)
                     print(f"Gesamthelligkeit {value}%: sichtbare Reaktion beobachten.", file=sys.stderr, flush=True)
                     entry["request"] = await send(0x33, 4, value)
-                    await asyncio.sleep(3)
+                    await asyncio.sleep(6)
                     entry["brightness"] = await read(4, "master_readback")
                     entry["power"] = await read(1, "power_readback")
                     entry["device_info"] = await read_device_info()
@@ -477,7 +482,7 @@ async def investigate(
                     entry["verified"] = (
                         entry["brightness"] == value
                         and entry["power"] == 1
-                        and entry["device_info"].get("reply_prefix") == f"aa0708{value:02x}07"
+                        and entry["device_info"].get("reply_prefix") == f"aa0708{value:02x}{flags}"
                         and entry["segments_unchanged"]
                         and not session.rejected_frames
                     )
