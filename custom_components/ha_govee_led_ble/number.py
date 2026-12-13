@@ -12,7 +12,6 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import GoveeBLEConfigEntry
 from .const import DOMAIN
-from .coordinator_status import ParsedMode
 from .entity import GoveeBLEEntity
 from .low_blue_light import Setting
 from .projector import ProjectorControl
@@ -95,21 +94,7 @@ class GoveeBLEMusicSensitivity(_GoveeBLELevel):
 
     @property
     def native_value(self) -> float | None:
-        coordinator = self.coordinator
-        profile = coordinator.profile
-        if (
-            profile.music_selector_only
-            and "sensitivity" in profile.music_readback_fields
-            and coordinator.is_on
-            and coordinator.color_mode is ParsedMode.MUSIC
-            and coordinator.music_mode in profile.music_modes
-            and coordinator.source_field_fresh("color_mode")
-            and coordinator.source_field_fresh("music_sensitivity")
-            and not coordinator.control_state_uncertain("is_on", "color_mode", "music_mode", "music_sensitivity")
-            and self.native_min_value <= coordinator.music_sensitivity <= self.native_max_value
-        ):
-            return coordinator.music_sensitivity
-        return None
+        return self.coordinator.observed_music_sensitivity
 
     @property
     def available(self) -> bool:
