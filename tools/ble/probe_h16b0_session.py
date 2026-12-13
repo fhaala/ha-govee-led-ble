@@ -56,6 +56,7 @@ async def investigate(
     test_music_activation: bool = False,
     test_more_music_modes: bool = False,
     test_master_brightness: bool = False,
+    test_retained_music_switch: bool = False,
 ) -> None:
     report["stage"] = "load_runtime"
     crypto, transport = load_runtime()
@@ -170,7 +171,7 @@ async def investigate(
 
             initial_power = await read(1, "initial_power")
             initial_brightness = await read(4, "initial_brightness")
-            if any((inspect_mode, inspect_segments, inspect_sources, test_sources, test_rgb, test_kelvin, test_scenes, map_sources, test_last_source, test_zone_values, test_music_selector, test_music_modes, test_music_activation, test_more_music_modes, test_master_brightness)):
+            if any((inspect_mode, inspect_segments, inspect_sources, test_sources, test_rgb, test_kelvin, test_scenes, map_sources, test_last_source, test_zone_values, test_music_selector, test_music_modes, test_music_activation, test_more_music_modes, test_master_brightness, test_retained_music_switch)):
                 report["stage"] = "mode_inspection"
                 report["mode_queries"] = []
                 # Candidate status selectors from status_query.ksy. This is
@@ -421,6 +422,116 @@ async def investigate(
 
             if inspect_sources or test_sources or test_scenes or map_sources or test_last_source or test_zone_values or test_master_brightness:
                 report["candidate_device_info"] = await read_device_info()
+
+            if test_retained_music_switch:
+                report["stage"] = "retained_music_switch"
+                initial = report["mode_queries"]
+                baseline = await read_segments()
+                report["baseline_segments"] = baseline
+                info = await read_device_info()
+                report["baseline_device_info"] = info
+
+                def signature(pages: list[dict[str, Any]]) -> list[str] | None:
+                    if len(pages) != 5 or any(
+                        p.get("group") != i or not p.get("checksum_valid")
+                        or not p.get("reply")
+                        for i, p in enumerate(pages, 1)
+                    ):
+                        return None
+                    return [p["reply"] for p in pages]
+
+                original = signature(baseline)
+                expected = [
+                    "aaa50128ffae5428ffae5428ffae5428ffae540e",
+                    "aaa50228ffae5428ffae5428ffae5428ffae540d",
+                    "aaa5033cfff9fb3cfff9fb3cfff9fb3cfff9fb0c",
+                    "aaa5043cfff9fb3cfff9fb3cfff9fb3cfff9fb0b",
+                    "aaa5053cfff9fb000000000000000000000000cb",
+                ]
+                if (
+                    initial_power != 1
+                    or initial_brightness != 80
+                    or len(initial) != 2
+                    or not all(
+                        m.get("checksum_valid")
+                        and m.get("tail_is_zero")
+                        and m.get("mode_reply_prefix") == "aa0513511508015dff110000"
+                        for m in initial
+                    )
+                    or not info.get("checksum_valid")
+                    or info.get("reply_prefix") != "aa07085007"
+                    or original != expected
+                    or session.rejected_frames
+                ):
+                    report["result"] = "unexpected_retained_baseline_no_writes"
+                    report["rejected_frames"] = session.rejected_frames
+                    return
+
+                report["music_operations"] = []
+
+                async def read_music_mode(selector: int) -> str | None:
+                    while not received.empty():
+                        received.get_nowait()
+                    await send(0xAA, 0x05, selector)
+                    try:
+                        async with asyncio.timeout(5):
+                            while True:
+                                reply = await received.get()
+                                if (
+                                    len(reply) == 20
+                                    and transport.xor_checksum(reply) == 0
+                                    and reply[:2] == b"\xaa\x05"
+                                ):
+                                    return reply[:19].hex()
+                    except TimeoutError:
+                        return None
+
+                async def select_music(code: int) -> bool:
+                    body = bytes((0x33, 0x05, 0x13, code, 21)) + bytes(14)
+                    packet = body + bytes((transport.xor_checksum(body),))
+                    entry: dict[str, Any] = {"mode_code": code, "request": packet.hex()}
+                    report["music_operations"].append(entry)
+                    print(
+                        "Fackel" if code == 0x50 else "Leuchtend",
+                        "– sichtbare Reaktion beobachten.", file=sys.stderr, flush=True,
+                    )
+                    await client.write_gatt_char(write_char, session.encode(packet), response=False)
+                    await asyncio.sleep(6)
+                    replies = [await read_music_mode(selector) for selector in (0, 1)]
+                    entry["mode_readbacks"] = replies
+                    entry["power"] = await read(1, "music_power")
+                    entry["brightness"] = await read(4, "music_brightness")
+                    entry["device_info"] = await read_device_info()
+                    entry["segments"] = await read_segments()
+                    entry["segments_unchanged"] = signature(entry["segments"]) == original
+                    entry["verified"] = (
+                        replies[0] is not None
+                        and replies[0] == replies[1]
+                        and replies[0].startswith(f"aa0513{code:02x}15")
+                        and (code != 0x51 or replies[0] == initial[0]["mode_reply_prefix"] + "00" * 7)
+                        and entry["power"] == 1
+                        and entry["brightness"] == 80
+                        and entry["device_info"].get("checksum_valid")
+                        and entry["device_info"].get("reply_prefix") == "aa07085007"
+                        and entry["segments_unchanged"]
+                        and not session.rejected_frames
+                    )
+                    return bool(entry["verified"])
+
+                try:
+                    report["result"] = (
+                        "retained_music_switch_verified" if await select_music(0x50)
+                        else "retained_music_switch_mismatch"
+                    )
+                finally:
+                    report["restored"] = False
+                    try:
+                        if client.is_connected and session.active:
+                            report["restored"] = await select_music(0x51)
+                    except Exception as exc:
+                        report["restoration_error"] = type(exc).__name__
+                    report["rejected_frames"] = session.rejected_frames
+                return
 
             if test_master_brightness:
                 # Compare the same ordinary master packet used by HA with the
@@ -1034,6 +1145,7 @@ def main() -> None:
     options.add_argument("--test-music-activation", action="store_true", help="Opt-in static-blue to observed music selectors, restore Luminous")
     options.add_argument("--test-more-music-modes", action="store_true", help="Opt-in static-blue activation of ten observed H16B0 music modes; restore Luminous")
     options.add_argument("--test-master-brightness", action="store_true", help="Opt-in master-only brightness test of confirmed mixed static baseline; restore original master")
+    options.add_argument("--test-retained-music-switch", action="store_true", help="Opt-in Luminous to Torch and back with exact mixed Kelvin-derived baseline; no static writes")
     args = parser.parse_args()
     report: dict[str, Any] = {"sku": "H16B0", "control_test": args.controls}
     try:
@@ -1056,6 +1168,7 @@ def main() -> None:
                 test_music_activation=args.test_music_activation,
                 test_more_music_modes=args.test_more_music_modes,
                 test_master_brightness=args.test_master_brightness,
+                test_retained_music_switch=args.test_retained_music_switch,
             )
         )
     except Exception as exc:
