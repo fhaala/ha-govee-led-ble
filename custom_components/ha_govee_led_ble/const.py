@@ -730,6 +730,8 @@ class ModelProfile:
     music_variants: tuple[MusicVariant, ...] = ()
     # Proven native selectors can run without the companion upload of a shared grammar.
     music_selector_only: bool = False
+    # Resident selector changes have been observed to preserve static slots.
+    music_resident_switch_without_static_history: bool = False
     music_upload_before_selector: bool = False
     music_requires_upload_ack: bool = False
     music_retry_after_upload: bool = True
@@ -1900,6 +1902,7 @@ MODEL_PROFILES: dict[str, ModelProfile] = {
             "splash", "spring", "bounce", "spray", "torch", "separation", "paired",
         ),
         music_selector_only=True,
+        music_resident_switch_without_static_history=True,
         music_readback_fields=frozenset({"sensitivity"}),
         effect_workflows=frozenset({"native_scenes", "native_music"}),
     ),

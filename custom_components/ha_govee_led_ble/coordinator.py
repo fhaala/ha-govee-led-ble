@@ -3971,8 +3971,7 @@ class GoveeBLECoordinator(
     def can_switch_retained_music(self, slug: str) -> bool:
         """Only native H16B0 selector changes without an available static baseline."""
         return (
-            self.model == "H16B0"
-            and self.profile.music_grammar == "H16B0"
+            self.profile.music_resident_switch_without_static_history
             and self.profile.music_selector_only
             and not self.profile.basic_controls_only
             and self.profile.command_operation_supported("music")
