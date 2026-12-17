@@ -1273,6 +1273,41 @@ def test_h6102_saved_effects_are_incompatible_before_compilation() -> None:
             compile_effect(item, "H6102")
 
 
+@pytest.mark.parametrize(
+    ("model", "pact", "expected"),
+    [
+        ("H16B0", (1, 3), {"pole": list(range(1, 9)), "base": list(range(9, 18))}),
+        ("H16B0", (1, 1), {}),
+        ("H16B0", (None, None), {}),
+        ("H607C", (1, 1), {"pole": list(range(1, 9)), "base": list(range(9, 14))}),
+        ("H60B0", (1, 3), {"top": [9], "side": list(range(1, 9))}),
+        ("H617A", (1, 1), {}),
+    ],
+)
+def test_canvas_uses_logical_sources_from_the_effective_profile(model, pact, expected):
+    profile = device_profile(model, *pact)
+    device = device_effect_capabilities("entry", model, "Lamp", profile.segment_count, profile=profile)
+    assert device.to_dict()["canvas_sources"] == [
+        {"key": key, "segments": segments} for key, segments in expected.items()
+    ]
+
+
+def test_canvas_source_shortcuts_require_a_complete_current_partition():
+    profile = device_profile("H16B0", 1, 3)
+    pole, base = profile.light_sources
+    for candidate in (
+        replace(profile, light_sources=(pole, replace(base, segments=(8, *base.segments)))),
+        replace(profile, light_sources=(pole, replace(base, segments=base.segments[:-1]))),
+        replace(profile, light_sources=(pole, replace(base, color_modes=frozenset({"color_temp"})))),
+    ):
+        device = device_effect_capabilities("entry", "H16B0", "Lamp", 17, profile=candidate)
+        assert device.to_dict()["canvas_sources"] == []
+        assert device.static_composition
+    with pytest.raises(ValueError, match="unique keys"):
+        replace(profile, light_sources=(pole, replace(base, key=pole.key)))
+    assert device_effect_capabilities("entry", "H16B0", "Lamp", 13, profile=profile).to_dict()["canvas_sources"] == []
+
+
 def test_editor_contract_reports_first_slice_boundaries() -> None:
     api = EditorApiInfo().to_dict()
     h617a = device_effect_capabilities("entry-a", "H617A", "Test Light", 15)

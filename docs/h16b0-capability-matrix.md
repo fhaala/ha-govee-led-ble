@@ -6,7 +6,7 @@ This matrix separates software support from physical evidence. “Confirmed” m
 
 Result: MIXED
 
-The qualified lamp can already run built-in scenes, music selectors and static RGB compositions. Studio currently has no shortcut to paint one physical source. Custom uploads and exact recovery of unknown colour intent need additional evidence.
+The qualified lamp can run built-in scenes, music selectors and static RGB compositions. Studio can now paint a complete light source in one edit. Custom uploads and exact recovery of unknown colour intent need additional evidence.
 
 This audit starts at f6ae3a78 on 2026-12-17. The [original project](https://github.com/teh-hippo/ha-govee-led-ble) comparison uses the fork's shared ancestor 7a9b07ae and the active [model profiles](../custom_components/ha_govee_led_ble/const.py), [release contract](../custom_components/ha_govee_led_ble/effect_contracts.py) and [catalogues](../custom_components/ha_govee_led_ble/effect_catalogue_registry.py). The [owner record](h16b0-development.md) covers firmware 1.00.23, Pact 1/3 and encrypted V2. VM checks qualify the advertisement and current session independently. A different or absent Pact has only scalar bootstrap, with control writes blocked. No other H16B0 revision is qualified.
 
@@ -62,6 +62,14 @@ This audit starts at f6ae3a78 on 2026-12-17. The [original project](https://gith
 | P2 | Investigate persistent static recovery after a clean restart | Independent fresh state and explicit color semantics; prior attempt was inconclusive | Simulation across RGB, Kelvin and mixed layouts before any implementation; owner-approved controlled restart test only after reliable restore plan |
 | P2 | Investigate DIY and custom palette support | Vendor-visible capability and device status/catalogue evidence | Read-only first. New write formats require user approval and captured baseline |
 | P3 | Expand hardware revisions | Exact firmware/Pact evidence | Repeat only when a distinct revision is available |
+
+## Qualification log
+
+On 2026-12-17 the VM found one matching Pact 1/3 advertiser with all proxy slots free. The first attempt stopped during local Core setup before reading the lamp. After initialising the Core frame helper and replaying the previous snapshot offline, one encrypted V2 session obtained two identical independent status sets. Both AA05 query forms returned the same scene. Power was on, master 100%, both sources enabled, and all five pages agreed across reads. The production coordinator decoded all 17 logical positions. HA light properties showed Mysterious, master 255, Pole 102 and Base 153 on the 0–255 scale. No frames were rejected. No lighting command was sent and no restoration was needed.
+
+The VM forwarded decoded replies to the coordinator and inspected entity properties. This exercises the parser and presentation logic. It does not qualify automatic discovery, actual HA service dispatch or visible light output. The active scene and ambiguous retained white intent precluded a reversible Canvas write on this baseline.
+
+The editor uses the effective source partition for Canvas. Authored content keeps the ordinary complete RGB layout. Source shortcuts are absent on an unqualified Pact or an incomplete layout. The same projection includes the 13-position Floor Lamp 2 and excludes the separately controlled bottom light on the H60B0. Source fills have no independent transport or DIY permission.
 
 ## Hardware experiments
 

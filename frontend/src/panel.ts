@@ -1469,6 +1469,20 @@ export class GoveeLedEffectStudio extends LitElement {
                 @click=${() => this.editor.fillStaticSegments([0, 0, 0])}>Clear all</button>
             ` : nothing}
           </div>
+          ${this.model.canvasSources.length ? html`
+            <div class="paint-actions" role="group" aria-label="Paint by light source">
+              ${this.model.canvasSources.map(({ key, segments }) => {
+                const range = segments.length > 1 && segments.every((position, index) => position === segments[0] + index)
+                  ? `${segments[0]}–${segments[segments.length - 1]}` : segments.join(", ");
+                return html`
+                  <button class="paint-off" type="button" ?disabled=${this.editorDisabled}
+                    @click=${() => this.editor.fillStaticSegments(this.model.activePaintBrush, key)}>
+                    ${this.model.paintBrushOff ? "Clear" : "Fill"} ${key.replaceAll("_", " ")} (${range})
+                  </button>
+                `;
+              })}
+            </div>
+          ` : nothing}
         </section>
 
         ${!isStatic ? html`<section class="card">

@@ -770,11 +770,15 @@ export class PanelEditorController {
     }
   }
 
-  public fillStaticSegments(colour: RGB | null): void {
+  public fillStaticSegments(colour: RGB | null, sourceKey?: string): void {
     if (this.model.content.kind !== "static_rgb") return;
+    const source = this.model.canvasSources.find(item => item.key === sourceKey);
+    if (sourceKey !== undefined && (!source || !this.model.canControlSelectedDevice)) return;
+    const selected = source && new Set(source.segments);
     this.installEditedContent({
       ...this.model.content,
-      segments: this.model.content.segments.map(() => colour === null ? null : [...colour] as RGB),
+      segments: this.model.content.segments.map((previous, index) =>
+        selected && !selected.has(index + 1) ? previous : colour === null ? null : [...colour] as RGB),
     }, "committed");
   }
 

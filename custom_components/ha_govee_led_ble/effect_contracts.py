@@ -6,7 +6,7 @@ from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import Final
 
-from .const import ModelProfile, default_effect_categories, get_profile, supported_effect_categories
+from .const import LightSource, ModelProfile, default_effect_categories, get_profile, supported_effect_categories
 from .effect_content_ids import (
     MULTI_EFFECT_CONTENT_KIND,
     PAINTED_EFFECT_CONTENT_KIND,
@@ -28,7 +28,7 @@ from .effect_limits import (
 from .layered_scene_decoder import RETAINED_WORKSHOP_GRAMMARS
 
 EDITOR_API_VERSION: Final = 26
-EDITOR_ASSET_VERSION: Final = 55
+EDITOR_ASSET_VERSION: Final = 56
 EFFECT_COMPILER_VERSION: Final = 13
 RELEASE_CAPABILITY_SCHEMA_VERSION: Final = 1
 
@@ -1544,6 +1544,7 @@ class DeviceEffectCapabilities:
     physical_ic_count: int | None = None
     physical_ic_capacity: int | None = None
     static_composition: bool = False
+    canvas_sources: tuple[LightSource, ...] = ()
 
     def to_dict(self) -> dict[str, JsonValue]:
         return {
@@ -1557,6 +1558,9 @@ class DeviceEffectCapabilities:
             "physical_ic_count": self.physical_ic_count,
             "physical_ic_capacity": self.physical_ic_capacity,
             "static_composition": self.static_composition,
+            "canvas_sources": [
+                {"key": source.key, "segments": list(source.segments)} for source in self.canvas_sources
+            ],
             "custom_effects": {
                 "painted": self.painted.value,
                 "single": self.single.value,
@@ -1572,6 +1576,21 @@ class DeviceEffectCapabilities:
             "readback": self.readback,
             "effect_categories": list(self.effect_categories),
         }
+
+
+def _canvas_sources(profile: ModelProfile, segment_count: int) -> tuple[LightSource, ...]:
+    """Expose shortcuts only for a complete partition of this logical RGB canvas."""
+    if not profile.supports_segments or not profile.supports_rgb or segment_count != profile.segment_count:
+        return ()
+    sources = tuple(
+        source
+        for source in profile.light_sources
+        if source.segments
+        and profile.source_control_supported(source)
+        and (source.color_modes is None or "rgb" in source.color_modes)
+    )
+    positions = sorted(segment for source in sources for segment in source.segments)
+    return sources if len(sources) > 1 and positions == list(range(1, segment_count + 1)) else ()
 
 
 def device_effect_capabilities(
@@ -1596,6 +1615,7 @@ def device_effect_capabilities(
         physical_ic_count=physical_ic_count,
         physical_ic_capacity=physical_ic_capacity,
         static_composition=profile.supports_segments and profile.supports_rgb,
+        canvas_sources=_canvas_sources(profile, segment_count),
         painted=studio_apply_capability_state(model, CapabilityWorkflow.PAINTED, profile=profile)
         if profile.supports_custom_effects
         else CapabilityState.UNSUPPORTED,

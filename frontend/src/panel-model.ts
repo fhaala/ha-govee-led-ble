@@ -779,6 +779,12 @@ export class PanelModel {
     return customEffectKindAvailable(this.customEffectListContext, kind);
   }
 
+  public get canvasSources() {
+    const device = this.selectedDevice;
+    return device?.static_composition && this.content.kind === "static_rgb" &&
+      device.segment_count === this.content.segments.length ? device.canvas_sources ?? [] : [];
+  }
+
   public get activePaintBrush(): PaintedSegmentDraft {
     if (!this.paintBrushOff) return [...this.paintColour];
     return this.content.kind === "static_rgb" ? [0, 0, 0] : null;

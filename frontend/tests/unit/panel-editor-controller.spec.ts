@@ -6,7 +6,7 @@ import { PanelPreviewController } from "../../src/panel-preview-controller";
 import type { LivePreviewInteraction } from "../../src/live-preview-controller";
 import { blankAdvancedContent } from "../../src/advanced-effect-model";
 import { buildCustomEffectEntries } from "../../src/custom-effect-list";
-import { decodeCustomCatalogue } from "../../src/validation";
+import { decodeCustomCatalogue, decodeDevices } from "../../src/validation";
 import type { CustomEffectCatalogue, LibraryItem, ModelSku, MusicProfileContent } from "../../src/types";
 import { device, painted, h6199Catalogue, installH6199Catalogue, item, panelModal, panelControllerHarness } from "./panel-test-support";
 
@@ -96,6 +96,38 @@ test("native static RGB uses the normal workspace without a DIY catalogue and sa
   controller.fillStaticSegments(null);
   expect(model.previewCapability).toBe("unsupported");
   expect(model.canSaveCurrentDraft).toBe(false);
+});
+
+test("Canvas commits one source edit and ignores stale shortcuts after a target change", () => {
+  const model = new PanelModel(() => undefined);
+  const lamp = decodeDevices(backendContracts.responses.devices).find(value => value.model === "H16B0")!;
+  model.devices = [lamp];
+  model.selectedDeviceId = lamp.config_entry_id;
+  model.isAdmin = true;
+  const committed = vi.fn();
+  const preview = new PanelPreviewController(model);
+  const schedule = vi.spyOn(preview, "scheduleEdited");
+  const controller = editor(model, preview, committed);
+  controller.newCustomEffect("static");
+  controller.fillStaticSegments([23, 45, 67], "base");
+  expect(committed).toHaveBeenCalledTimes(1);
+  expect(schedule).toHaveBeenCalledTimes(1);
+  expect(schedule).toHaveBeenCalledWith("committed", undefined);
+  expect(model.content).toMatchObject({ segments: [...Array(8).fill([0, 0, 0]), ...Array(9).fill([23, 45, 67])] });
+  controller.fillStaticSegments([98, 76, 54], "pole");
+  controller.selectPaintOff();
+  controller.fillStaticSegments(model.activePaintBrush, "base");
+  expect(model.content).toMatchObject({ segments: [...Array(8).fill([98, 76, 54]), ...Array(9).fill([0, 0, 0])] });
+  const previous = model.content;
+  controller.fillStaticSegments([1, 2, 3], "unknown");
+  model.devices = [{ ...lamp, can_control: false }];
+  controller.fillStaticSegments([1, 2, 3], "pole");
+  model.devices = [{ ...lamp, segment_count: 13 }];
+  expect(model.canvasSources).toEqual([]);
+  controller.fillStaticSegments([1, 2, 3], "pole");
+  expect(model.content).toBe(previous);
+  expect(committed).toHaveBeenCalledTimes(3);
+  expect(schedule).toHaveBeenCalledTimes(3);
 });
 
 test("actual paint and single controller paths use target defaults on open, reset and mode changes", () => {

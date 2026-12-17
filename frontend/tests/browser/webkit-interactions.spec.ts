@@ -144,60 +144,94 @@ test("video-only startup never mounts a hidden scene browser", async ({ page }) 
   expect(errors).toEqual([]);
 });
 
+async function openCanvas(page: Page, sku: string) {
+  await page.evaluate(async (model) => {
+    const modulePath = "/src/panel.ts";
+    const { GoveeLedEffectStudio } = await import(modulePath);
+    const contracts = await fetch("/tests/fixtures/backend-contracts.json").then(response => response.json());
+    const device = contracts.responses.devices.find((item: { model: string }) => item.model === model);
+    const userState = {
+      owner_id: "test-owner", recent_colours: [], selected_config_entry_id: device.config_entry_id,
+      navigation: { section: "custom", custom_category: "single-layer", auto_save: false },
+    };
+    let saved: typeof contracts.responses.library_item | undefined;
+    const library = () => ({
+      generation: saved ? 1 : 0,
+      items: saved ? [{
+        ...contracts.responses.library_snapshot.items[0],
+        id: saved.id, kind: saved.content.kind, name: saved.name, version: saved.version, content_hash: saved.content_hash,
+      }] : [],
+    });
+    const panel = new GoveeLedEffectStudio();
+    panel.hass = {
+      user: { is_admin: true },
+      async callWS<T>(message: Record<string, unknown>): Promise<T> {
+        const type = String(message.type).replace("ha_govee_led_ble/editor/", "");
+        if (type === "library/create") {
+          saved = {
+            ...contracts.responses.library_item, name: message.name, content: message.content,
+            content_hash: "a".repeat(64), origin: { kind: "authored", source_id: null },
+          };
+          panel.dataset.saved = JSON.stringify(saved.content);
+          return { item: saved, library: library() } as T;
+        }
+        const responses: Record<string, unknown> = {
+          info: contracts.responses.editor_info, devices: { devices: [device] }, device: { device },
+          "library/list": library(), "library/get": { item: saved },
+          "custom/catalogue": { catalogue: contracts.responses.custom_catalogue },
+          "user_state/get": { user_state: userState }, "user_state/update": { user_state: userState },
+          "preview/cancel": { cancelled: true, devices: [] },
+        };
+        if (!(type in responses)) throw new Error(`Unexpected WebSocket call: ${type}`);
+        return structuredClone(responses[type]) as T;
+      },
+      async callService() { throw new Error("Saving must not control a light"); },
+      connection: { async subscribeMessage() { return () => undefined; } },
+    } as HomeAssistant;
+    document.body.replaceChildren(panel);
+  }, sku);
+  const panel = page.locator("ha-govee-led-ble-editor");
+  const live = page.getByRole("button", { name: "Live", exact: true });
+  await expect(live).toBeVisible();
+  if (await live.getAttribute("aria-pressed") === "true") await live.click();
+  await page.getByRole("button", { name: "Canvas", exact: true }).click();
+  await page.getByRole("button", { name: "New", exact: true }).click();
+  return panel;
+}
+
+test("H16B0 source fills save and recall all 17 logical positions on mobile", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 900 });
+  const panel = await openCanvas(page, "H16B0");
+  const sources = panel.getByRole("group", { name: "Paint by light source" });
+  const buttons = panel.locator("govee-painted-segment-editor button");
+  await expect(buttons).toHaveCount(17);
+  await sources.getByRole("button", { name: "Fill base (9–17)" }).tap();
+  await expect(buttons.nth(7)).toHaveAttribute("aria-label", "Segment 8, #000000");
+  await expect(buttons.nth(8)).not.toHaveAttribute("aria-label", "Segment 9, #000000");
+  await expect(buttons.last()).not.toHaveAttribute("aria-label", "Segment 17, #000000");
+  await panel.getByRole("button", { name: "Save", exact: true }).tap();
+  await expect(panel).toHaveAttribute("data-saved", /"kind":"static_rgb"/);
+  const saved = JSON.parse((await panel.getAttribute("data-saved"))!).segments;
+  expect(saved.slice(0, 8)).toEqual(Array(8).fill([0, 0, 0]));
+  expect(saved[8]).not.toEqual([0, 0, 0]);
+  expect(saved.slice(8)).toEqual(Array(9).fill(saved[8]));
+  await panel.getByRole("button", { name: "New", exact: true }).tap();
+  await panel.getByRole("button", { name: "New Canvas User-created effect", exact: true }).tap();
+  await expect(buttons.last()).not.toHaveAttribute("aria-label", "Segment 17, #000000");
+  await sources.getByRole("button", { name: "Fill pole (1–8)" }).tap();
+  await panel.getByRole("button", { name: "Off", exact: true }).tap();
+  await sources.getByRole("button", { name: "Clear base (9–17)" }).tap();
+  await expect(panel.getByRole("button", { name: /^Segment \d+, #000000$/ })).toHaveCount(9);
+  await expect(buttons.nth(7)).not.toHaveAttribute("aria-label", "Segment 8, #000000");
+  await expect(buttons.last()).toHaveAttribute("aria-label", "Segment 17, #000000");
+  expect(await panel.locator(".editor-surface").evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+});
+
 for (const width of [320, 1280]) {
   test(`Canvas saves and recalls in the normal workspace at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
-    await page.evaluate(async () => {
-      const modulePath = "/src/panel.ts";
-      const { GoveeLedEffectStudio } = await import(modulePath);
-      const contracts = await fetch("/tests/fixtures/backend-contracts.json").then(response => response.json());
-      const device = contracts.responses.devices.find((item: { model: string }) => item.model === "H617A");
-      const userState = {
-        owner_id: "test-owner", recent_colours: [], selected_config_entry_id: device.config_entry_id,
-        navigation: { section: "custom", custom_category: "single-layer", auto_save: false },
-      };
-      let saved: typeof contracts.responses.library_item | undefined;
-      const library = () => ({
-        generation: saved ? 1 : 0,
-        items: saved ? [{
-          ...contracts.responses.library_snapshot.items[0],
-          id: saved.id, kind: saved.content.kind, name: saved.name, version: saved.version, content_hash: saved.content_hash,
-        }] : [],
-      });
-      const panel = new GoveeLedEffectStudio();
-      panel.hass = {
-        user: { is_admin: true },
-        async callWS<T>(message: Record<string, unknown>): Promise<T> {
-          const type = String(message.type).replace("ha_govee_led_ble/editor/", "");
-          if (type === "library/create") {
-            saved = {
-              ...contracts.responses.library_item, name: message.name, content: message.content,
-              content_hash: "a".repeat(64), origin: { kind: "authored", source_id: null },
-            };
-            panel.dataset.saved = JSON.stringify(saved.content);
-            return { item: saved, library: library() } as T;
-          }
-          const responses: Record<string, unknown> = {
-            info: contracts.responses.editor_info, devices: { devices: [device] }, device: { device },
-            "library/list": library(), "library/get": { item: saved },
-            "custom/catalogue": { catalogue: contracts.responses.custom_catalogue },
-            "user_state/get": { user_state: userState }, "user_state/update": { user_state: userState },
-            "preview/cancel": { cancelled: true, devices: [] },
-          };
-          if (!(type in responses)) throw new Error(`Unexpected WebSocket call: ${type}`);
-          return structuredClone(responses[type]) as T;
-        },
-        async callService() { throw new Error("Saving must not control a light"); },
-        connection: { async subscribeMessage() { return () => undefined; } },
-      } as HomeAssistant;
-      document.body.replaceChildren(panel);
-    });
-    const panel = page.locator("ha-govee-led-ble-editor");
-    const live = page.getByRole("button", { name: "Live", exact: true });
-    await expect(live).toBeVisible();
-    if (await live.getAttribute("aria-pressed") === "true") await live.click();
-    await page.getByRole("button", { name: "Canvas", exact: true }).click();
-    await page.getByRole("button", { name: "New", exact: true }).click();
+    const panel = await openCanvas(page, "H617A");
+    await expect(panel.getByRole("group", { name: "Paint by light source" })).toHaveCount(0);
     const save = page.getByRole("button", { name: "Save", exact: true });
     await expect(save).toBeEnabled();
     await expect(page.getByRole("slider", { name: "Speed", exact: true })).toHaveCount(0);

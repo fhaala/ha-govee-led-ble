@@ -146,6 +146,25 @@ export function decodeEditorApiInfo(value: unknown): EditorApiInfo {
   };
 }
 
+function decodeCanvasSources(value: unknown, count: number) {
+  const seen = new Set<number>();
+  const sources = arrayValue(value, "Canvas sources", Math.min(count, MAX_JSON_COLLECTION_ITEMS)).map(item => {
+    const source = objectValue(item, "Canvas source");
+    const key = boundedString(source.key, "Canvas source key", MAX_IDENTIFIER_LENGTH);
+    const segments = arrayValue(source.segments, "Canvas segments", Math.min(count, MAX_JSON_COLLECTION_ITEMS)).map(raw => {
+      const position = integerValue(raw, "Canvas segment", 1, count);
+      if (seen.has(position)) invalid("Canvas sources must not overlap");
+      seen.add(position);
+      return position;
+    });
+    if (!segments.length) invalid("Canvas source must have segments");
+    return { key, segments };
+  });
+  requireUnique(sources, source => source.key, "Canvas source keys");
+  if (sources.length && seen.size !== count) invalid("Canvas sources must cover every segment");
+  return sources;
+}
+
 export function decodeDevices(value: unknown): DeviceCapabilities[] {
   const devices = arrayValue(value, "devices", MAX_EDITOR_DEVICES).map((item, index) => {
     const device = objectValue(item, `devices[${index}]`);
@@ -158,6 +177,7 @@ export function decodeDevices(value: unknown): DeviceCapabilities[] {
       `devices[${index}].profiles`,
     );
     const model = boundedString(device.model, `devices[${index}].model`, MAX_IDENTIFIER_LENGTH);
+    const segmentCount = integerValue(device.segment_count, `devices[${index}].segment_count`, 0, 65_535);
     const physicalIcCapacity = device.physical_ic_capacity == null
       ? undefined
       : integerValue(device.physical_ic_capacity, "physical IC capacity", 1, 32767);
@@ -193,6 +213,9 @@ export function decodeDevices(value: unknown): DeviceCapabilities[] {
       ...(device.static_composition === undefined ? {} : {
         static_composition: booleanValue(device.static_composition, "static composition capability"),
       }),
+      ...(device.canvas_sources === undefined ? {} : {
+        canvas_sources: decodeCanvasSources(device.canvas_sources, segmentCount),
+      }),
       ...(device.catalogue === undefined ? {} : {
         catalogue: decodeModelEffectCatalogue(device.catalogue, `devices[${index}].catalogue`, model, decodeEffectContent),
       }),
@@ -220,12 +243,7 @@ export function decodeDevices(value: unknown): DeviceCapabilities[] {
         `devices[${index}].display_name`,
         MAX_IDENTIFIER_LENGTH,
       ),
-      segment_count: integerValue(
-        device.segment_count,
-        `devices[${index}].segment_count`,
-        0,
-        65_535,
-      ),
+      segment_count: segmentCount,
       ...(physicalIcCount === undefined ? {} : {
         physical_ic_count: physicalIcCount,
       }),

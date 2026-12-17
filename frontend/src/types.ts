@@ -71,6 +71,7 @@ export interface DeviceCapabilities {
   display_name: string;
   segment_count: number;
   static_composition?: boolean;
+  canvas_sources?: { key: string; segments: number[] }[];
   custom_effects: {
     painted: CapabilityState;
     single: CapabilityState;

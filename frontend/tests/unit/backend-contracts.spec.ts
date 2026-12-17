@@ -143,6 +143,21 @@ test("painted physical addressing remains structurally bounded", () => {
   })).toThrow(/painted segments/);
 });
 
+test("Canvas accepts only complete non-overlapping logical source maps", () => {
+  const lamp = responses.devices.find(device => device.model === "H16B0")!;
+  const [pole, base] = decodeDevices([lamp])[0].canvas_sources!;
+  expect(pole).toEqual({ key: "pole", segments: [1, 2, 3, 4, 5, 6, 7, 8] });
+  expect(base).toEqual({ key: "base", segments: [9, 10, 11, 12, 13, 14, 15, 16, 17] });
+  expect(decodeDevices([{ ...lamp, canvas_sources: undefined }])[0].canvas_sources).toBeUndefined();
+  for (const invalid of [
+    { ...base, key: "pole" }, { ...base, segments: [] },
+    { ...base, segments: [8, ...base.segments] }, { ...base, segments: base.segments.slice(1) },
+    { ...base, segments: [...base.segments, 18] },
+  ]) {
+    expect(() => decodeDevices([{ ...lamp, canvas_sources: [pole, invalid] }])).toThrow(/Canvas/);
+  }
+});
+
 test("canonical backend responses decode through the production validators", () => {
   const info = decodeEditorApiInfo(responses.editor_info);
   expect(isCompatibleEditorInfo(info)).toBe(true);

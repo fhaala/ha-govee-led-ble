@@ -94,6 +94,10 @@ The H6053 statement describes current integration behaviour for the evidenced re
 
 Choose **Canvas** to paint native logical segments and save complete colour compositions for recall.
 New canvases and **Clear all** set every segment Off (black), so you can paint only the segments you want lit and save the complete layout.
+When the lamp reports a complete source layout, choose a paint colour and use the source buttons to fill a whole region.
+For example, the H16B0 has **Fill pole (1–8)** and **Fill base (9–17)**.
+Select **Off** to clear just that region. These edits preserve the other colours in the draft.
+Applying the composition paints the full layout and leaves source power switches alone.
 Compositions store only RGB colours and their input scale.
 Apply them through ordinary static controls.
 
