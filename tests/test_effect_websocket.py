@@ -46,6 +46,7 @@ from custom_components.ha_govee_led_ble.effect_domain import (
     PaintedEffect,
     PaletteDiyEffect,
     SingleEffect,
+    StaticRgbComposition,
     effect_content_to_dict,
 )
 from custom_components.ha_govee_led_ble.effect_preview import (
@@ -90,6 +91,7 @@ from custom_components.ha_govee_led_ble.effect_websocket import (
     async_register_effect_websocket,
 )
 from custom_components.ha_govee_led_ble.govee_encryption import GoveeCryptoError, GoveeTransportError
+from custom_components.ha_govee_led_ble.light_commands import parse_static_write
 from custom_components.ha_govee_led_ble.music_commands import edit_music_body
 from custom_components.ha_govee_led_ble.music_semantics import music_variant
 from custom_components.ha_govee_led_ble.scenes import SCENE_ENTRIES
@@ -787,6 +789,91 @@ async def test_retained_music_cancellation_does_not_restore_h6097_workspace(
 
     assert backend.active_workspaces.get(entry.entry_id) is None
     assert coordinator.music_body is None
+
+
+@pytest.mark.parametrize("saved", [False, True])
+@pytest.mark.parametrize("revoke", [False, True])
+async def test_canvas_application_rechecks_primary_light_control_for_each_group(
+    hass, hass_ws_client, hass_read_only_user, hass_read_only_access_token, entity_registry, monkeypatch, saved, revoke
+):
+    """Drive 17 logical positions through the WebSocket and the guarded GATT boundary."""
+    backend = await _setup_backend(hass)
+    coord = GoveeBLECoordinator(hass, "AA:BB:CC:DD:EE:FF", "H16B0", configuration_url=None)
+    entry, light = _permission_entry(
+        hass, entity_registry, coord, entry_id="canvas-entry", address=coord.address, entity_name="Floor lamp"
+    )
+
+    def control(granted):
+        rights = {"read": True, "control": True} if granted else {"read": True}
+        _restrict_user(hass_read_only_user, {"entities": {"entity_ids": {light.entity_id: rights}}})
+
+    control(True)
+    radio = MagicMock(is_connected=True, start_notify=AsyncMock(), write_gatt_char=AsyncMock(), disconnect=AsyncMock())
+    coord._client = radio
+    await coord._start_notify()
+    coord._observe_pact(1, 3)
+    monkeypatch.setattr(coord, "_ensure_connected", AsyncMock(return_value=radio))
+    monkeypatch.setattr(coord, "_renew_foreground_lease", MagicMock())
+    receive = radio.start_notify.await_args.args[1]
+    colours = [(60, 70, 80)] * 17
+    levels = [40] * 8 + [60] * 9
+    masks = []
+    pages = []
+
+    def respond(_uuid, packet, **_kwargs):
+        if packet[0] == 0x33:
+            parsed = parse_static_write(packet, coord.model, profile=coord.profile)
+            assert parsed is not None and parsed.rgb is not None and parsed.segment_mask
+            masks.append(parsed.segment_mask)
+            for index in range(17):
+                if parsed.segment_mask & (1 << index):
+                    colours[index] = parsed.rgb
+            if revoke:
+                control(False)
+            return
+        if packet[:2] == b"\xaa\xa5":
+            page = packet[2]
+            pages.append(page)
+            start = (page - 1) * 4
+            records = b"".join(bytes((levels[i], *colours[i])) for i in range(start, min(start + 4, 17)))
+            reply = f"aaa5{page:02x}" + records.hex()
+        else:
+            reply = {1: "aa0101", 4: "aa0450", 5: "aa0515000000", 7: "aa07085007"}[packet[1]]
+        receive(None, bytearray(frame(reply)))
+
+    radio.write_gatt_char.side_effect = respond
+    client = await hass_ws_client(hass, access_token=hass_read_only_access_token)
+    await client.send_json_auto_id({"type": WS_DEVICE, "config_entry_id": entry.entry_id})
+    device = (await client.receive_json())["result"]["device"]
+    assert device["can_control"] and device["static_composition"]
+    assert device["canvas_sources"] == [
+        {"key": "pole", "segments": list(range(1, 9))},
+        {"key": "base", "segments": list(range(9, 18))},
+    ]
+    assert not radio.write_gatt_char.called
+    target = [(255, 0, 0)] * 8 + [(0, 0, 255)] * 8 + [(0, 0, 0)]
+    content = effect_content_to_dict(StaticRgbComposition(tuple(target)))
+    message = {"config_entry_id": entry.entry_id, "updated_at": "2026-12-17T00:00:00Z"}
+    if saved:
+        item = (await backend.application.async_create_library_item(name="Floor", content=content)).item
+        message.update(type=WS_APPLY, item_id=str(item.id), expected_version=item.version)
+    else:
+        message.update(type=WS_APPLY_SNAPSHOT, name="Floor", content=content)
+    await client.send_json_auto_id(message)
+    response = await client.receive_json()
+    if revoke:
+        assert not response["success"] and response["error"]["code"] == "unauthorized", response
+        assert masks == [0xFF]
+        assert colours == target[:8] + [(60, 70, 80)] * 9
+    else:
+        assert response["success"], response
+        assert response["result"]["deployment"]["phase"] == "confirmed"
+        assert masks == [0xFF, 0xFF00, 0x10000]
+        assert colours == target
+        assert pages == [1, 2, 3, 4, 5]
+    assert coord.segment_state_source == "observed"
+    assert coord.segment_colors == colours
+    assert coord.segment_brightness == levels
 
 
 async def test_device_subscription_stops_after_read_permission_revocation(

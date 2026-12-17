@@ -511,6 +511,7 @@ async def async_apply_compiled_profile(
     verify: bool = True,
     progress: Callable[[int], Awaitable[None]] | None = None,
     on_write: Callable[[], None] | None = None,
+    static_write_guard: Callable[[], None] | None = None,
     intent: ControlIntent = ControlIntent.APPLY,
     defer_confirmation: bool = False,
     on_blank_screen_write: Callable[[BlankScreenPolicy], None] | None = None,
@@ -520,14 +521,18 @@ async def async_apply_compiled_profile(
     if isinstance(compiled, CompiledStaticRgb):
         if coordinator.model != compiled.model:
             raise ValueError("Static RGB target does not match coordinator")
+
+        def validate_paint() -> None:
+            if static_write_guard is not None:
+                static_write_guard()
+            validate_compiled_geometry(compiled, coordinator.effect_authorization_profile, coordinator)
+
         await coordinator.async_paint_segments(
             SegmentPaintRequest(
                 compiled.groups,
                 writer=writer,
                 intent=intent,
-                write_guard=lambda: validate_compiled_geometry(
-                    compiled, coordinator.effect_authorization_profile, coordinator
-                ),
+                write_guard=validate_paint,
                 on_write=on_write,
             )
         )
@@ -1157,6 +1162,7 @@ class EffectDeploymentEngine:
                     await async_apply_compiled_profile(
                         coordinator,
                         compiled,
+                        static_write_guard=write_guard,
                         on_write=clear_static_origin,
                     )
                 except BaseException:

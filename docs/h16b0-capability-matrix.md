@@ -63,7 +63,19 @@ This audit starts at f6ae3a78 on 2026-12-17. The [original project](https://gith
 | P2 | Investigate DIY and custom palette support | Vendor-visible capability and device status/catalogue evidence | Read-only first. New write formats require user approval and captured baseline |
 | P3 | Expand hardware revisions | Exact firmware/Pact evidence | Repeat only when a distinct revision is available |
 
+## Follow-up acceptance
+
+| Contract | Evidence and partitions | Acceptance |
+|---|---|---|
+| Studio Canvas permission lifetime | Saved and snapshot Apply use the same static deployment. The existing permission check precedes storage and segment writes. | Change primary-light control permission after group one, retain read access and require rejection before group two. Verify all five pages for permitted and interrupted applications through a simulated radio. |
+| Catalogue recall | 101 type-6 scene details currently decode as layered content and fail the compiler's workflow check. 15 plain selectors pass. H607C admits layered edits. | All 116 H16B0 catalogue details must compile to the exact native packets. Preserve supported editing on H607C. Unknown edits must not gain an upload route. |
+| External read-only music mode | App Custom produced selector 0x82. Only writable selectors appear in the light's effect list. | Represent the observed mode without advertising an activation. Keep an unqualified subscription, inactive mode and unverified settings distinct. |
+
 ## Qualification log
+
+On 2026-12-17 the saved and draft Canvas WebSocket tests both reproduced a missing control check after the first colour group. Both now reject the second group after permission is revoked. With permission intact the simulated radio receives masks 0xFF, 0xFF00 and 0x10000. Both paths use notification-based readback and preserve relative levels. All 573 focused WebSocket, segment, preview and deployment tests passed.
+
+The upstream tip a00d1864 inspected on 2026-12-17 differs from 7a9b07ae only in dependency files. Model declarations and Studio code used for this comparison are identical. Commit 10a00b9e passed the complete local gate with 10,089 Python passes, 79 skips, 89.58% coverage including branches, 350 independent parser cases, 377 frontend unit cases and 64 mobile WebKit cases. The new mobile check covered fill, clear, save and recall on the H16B0 fixture at 320 pixels. The branch push was verified against its exact commit.
 
 On 2026-12-17 the VM found one matching Pact 1/3 advertiser with all proxy slots free. The first attempt stopped during local Core setup before reading the lamp. After initialising the Core frame helper and replaying the previous snapshot offline, one encrypted V2 session obtained two identical independent status sets. Both AA05 query forms returned the same scene. Power was on, master 100%, both sources enabled, and all five pages agreed across reads. The production coordinator decoded all 17 logical positions. HA light properties showed Mysterious, master 255, Pole 102 and Base 153 on the 0–255 scale. No frames were rejected. No lighting command was sent and no restoration was needed.
 
