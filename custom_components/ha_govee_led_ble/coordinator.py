@@ -64,7 +64,7 @@ from .coordinator_control import ControlWriteRequest, async_send_guarded_command
 from .coordinator_dreamview import DreamviewClaimedError, _DreamviewMixin, is_dreamview_claimed
 from .coordinator_expectations import effect_expectation_matches, expectations_from_packet, parse_write_state
 from .coordinator_identity import InitialDeviceIdentity, PactIdentityState
-from .coordinator_modes import ModeTransitionPurpose, ModeTransitionSupersededError, _ActiveModeMixin
+from .coordinator_modes import ModeTransitionPurpose, ModeTransitionSupersededError, _ActiveModeMixin, _ModeTransition
 from .coordinator_notifications import _OPTIONAL_CONTROL_DOMAINS, _NotificationMixin
 from .coordinator_recovery import _RecoveryMixin
 from .coordinator_refresh import (
@@ -4003,7 +4003,7 @@ class GoveeBLECoordinator(
                 raise ValueError("Current music mode could not be verified")
             token = self._notification_token
             sensitivity = self.observed_music_sensitivity
-            owned_transition = None
+            owned_transition: _ModeTransition | None = None
 
             def guard() -> None:
                 if (
