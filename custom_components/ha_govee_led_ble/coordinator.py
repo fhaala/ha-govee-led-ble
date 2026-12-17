@@ -16,7 +16,7 @@ from bleak_retry_connector import establish_connection
 from homeassistant.components import bluetooth
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.update_coordinator import UpdateFailed
@@ -1102,6 +1102,18 @@ class GoveeBLECoordinator(
         if self._pact_identity.marker_pact is not None:
             pacts.add(self._pact_identity.marker_pact)
         pacts.update(self._pact_identity.connection_pacts)
+        # A conflicting advertisement must not gain presentation capabilities
+        # simply because idle release cleared the live marker. The previous
+        # marker can veto a contradiction, never confirm the next subscription.
+        if (
+            strict
+            and declared.confirms_pact_from_advertisement
+            and not qualified_subscription
+            and self._pact_identity.conflict
+            and self._pact_identity.last_marker_pact is not None
+            and advertised_pacts
+        ):
+            pacts.add(self._pact_identity.last_marker_pact)
         conflict = len(pacts) > 1
         if qualified_subscription and len(pacts) == 1 and pacts == advertised_pacts:
             establishing_pin = self._pact_identity.subscription_advertised_pact is None
@@ -1953,6 +1965,8 @@ class GoveeBLECoordinator(
         if not planned_release:
             self._recovery_invalidation_generation += 1
             self._observed_music_status = None
+        if not planned_release or self._segment_query_incomplete or self._segment_groups_observed:
+            self._retained_level_context = None
         from .projector_runtime import invalidate_appearance
 
         invalidate_appearance(self, retain=preserve_static_baseline)
@@ -2161,6 +2175,7 @@ class GoveeBLECoordinator(
                 self._observed_music_status = None
         if "is_on" in fields and not self.is_on:
             self._observed_music_status = None
+            self._retained_level_context = None
         if ("rgb_color" in fields and self.rgb_color_source == "observed") or (
             "color_temp_kelvin" in fields and self.color_temp_kelvin_source == "observed"
         ):
@@ -3482,6 +3497,17 @@ class GoveeBLECoordinator(
         if not self.identity_fields_confirmed(fields) and not (ready is not None and ready()):
             raise HomeAssistantError(translation_domain=DOMAIN, translation_key="identity_not_ready")
 
+    def require_control_revision(self) -> None:
+        """Report a read-only bootstrap at the control boundary before packet validation."""
+        if self.profile.requires_pact_confirmation and self.profile.command_operations == frozenset():
+            if self.pact_readiness == "unsupported":
+                raise ServiceValidationError(
+                    translation_domain=DOMAIN,
+                    translation_key="unsupported_model",
+                    translation_placeholders={"service": "control", "model": self.model},
+                )
+            raise HomeAssistantError(translation_domain=DOMAIN, translation_key="identity_not_ready")
+
     async def _async_prepare_control_identity(
         self,
         client: BleakClient,
@@ -3490,6 +3516,7 @@ class GoveeBLECoordinator(
     ) -> None:
         declared = get_profile(self.model)
         fields = self.profile.profile_identity_fields | self.profile.effect_identity_fields
+        self.require_control_revision()
         if self.profile.projector_grammar is not None:
             fields |= {"pact"}
         pact_required = (

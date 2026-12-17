@@ -1236,6 +1236,7 @@ class GoveeBLELight(_GoveeLightServicesMixin, GoveeBLEEntity, RestoreEntity, Lig
         coordinator = self.coordinator
 
         def qualify_packet() -> bytes:
+            coordinator.require_control_revision()
             packet = build_brightness(pct, coordinator.model, profile=coordinator.profile)
             require_profile_packet(packet, coordinator.profile)
             coordinator._validate_authorized_packet(packet)

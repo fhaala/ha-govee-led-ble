@@ -89,6 +89,15 @@ class GoveeBLESourceLight(GoveeBLEEntity, LightEntity):
         return [values[index - 1] for index in source.segments]
 
     @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        if not self.coordinator.retained_segment_levels_available:
+            return None
+        levels = self._values(self.coordinator.segment_brightness)
+        if not levels or len(set(levels)) != 1:
+            return None
+        return {"retained_brightness_pct": levels[0]}
+
+    @property
     def brightness(self) -> int | None:
         if self.coordinator.profile.projector_grammar is not None:
             from .projector_runtime import source_state

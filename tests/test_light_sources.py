@@ -1216,6 +1216,56 @@ def test_h16b0_native_wake_is_revision_gated():
     assert not device_profile("H607C", 1, 1).source_enable_wakes_master
 
 
+@pytest.mark.parametrize("loss", ["interrupted", "partial", "optimistic", "power", "uncertain"])
+async def test_effect_source_levels_require_one_observed_selector_and_complete_pages(hass, loss):
+    coord = GoveeBLECoordinator(hass, "AA:BB:CC:DD:EE:FF", "H16B0", configuration_url=None)
+    radio = MagicMock(is_connected=True, start_notify=AsyncMock(), write_gatt_char=AsyncMock())
+    coord._client = radio
+    await coord._start_notify()
+    coord._observe_pact(1, 3)
+    receive = radio.start_notify.await_args.args[1]
+    pole = GoveeBLESourceLight(coord, "pole")
+    base = GoveeBLESourceLight(coord, "base")
+
+    def observe(prefix):
+        receive(None, bytearray(frame(prefix)))
+
+    def page(number, level):
+        observe(f"aaa5{number:02x}" + f"{level:02x}ff0026" * (1 if number == 5 else 4))
+
+    observe("aa0101")
+    observe("aa07086407")
+    observe("aa05047c3e")
+    assert pole.extra_state_attributes is None
+    page(1, 40)
+    page(2, 40)
+    observe("aa0513511c08015dff110000")
+    for group in (3, 4, 5):
+        page(group, 60)
+    assert pole.extra_state_attributes is None and base.extra_state_attributes is None
+    for group in (5, 2, 3, 4):
+        page(group, 60)
+    assert base.extra_state_attributes is None
+    page(1, 40)
+    assert pole.extra_state_attributes is None  # The pole is not uniform.
+    assert base.extra_state_attributes == {"retained_brightness_pct": 60}
+    if loss == "interrupted":
+        coord._clear_client_state(radio)
+    elif loss == "partial":
+        page(1, 10)
+        assert base.extra_state_attributes is None
+        coord._clear_client_state(radio, planned_release=True)
+    elif loss == "optimistic":
+        coord.mark_segment_state_optimistic(brightness=[20] * 17)
+    elif loss == "power":
+        observe("aa0100")
+        observe("aa0101")
+    else:
+        coord._unconfirmed_state_fields.add("color")
+    assert base.extra_state_attributes is None
+    radio.write_gatt_char.assert_not_awaited()
+
+
 @pytest.mark.parametrize("flags", [0x05, 0x07])
 async def test_h16b0_master_readback_preserves_relative_source_levels(hass, flags):
     """Master changes between A5 pages must preserve both retained source levels."""

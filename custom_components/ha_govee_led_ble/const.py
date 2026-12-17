@@ -764,6 +764,8 @@ class ModelProfile:
     segment_colour_mode_ambiguous: bool = False
     static_palette_recovery: bool = False
     static_palette_readback_in_effects: bool = False
+    # Presentation only. Retained levels do not establish static colour intent.
+    retained_segment_levels_in_effects: bool = False
     supports_compound_static_recovery: bool = False
     configured_string_counts: tuple[int, ...] = ()
     bulbs_per_string: int = 0
@@ -1870,6 +1872,7 @@ MODEL_PROFILES: dict[str, ModelProfile] = {
         kelvin_verification_reads_colour_mode=True,
         segment_count=17,
         segment_group_size=4,
+        retained_segment_levels_in_effects=True,
         supports_segment_writes=True,
         supports_segment_brightness=True,
         supports_segment_color_temperature=True,

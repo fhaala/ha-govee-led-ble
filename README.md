@@ -84,6 +84,10 @@ On the H16B0, the primary light reports `music_mode`, `music_mode_label` and `mu
 The app's **Custom** mode uses the internal name `paired`. You can see this mode in the attributes even though it has no selectable effect or writable sensitivity slider.
 The `music_sensitivity` attribute requires a current Bluetooth observation. For the 13 writable modes, the number entity also retains the last confirmed value during a normal idle disconnect.
 
+During a scene or music mode, the H16B0 Pole and Base lights can report `retained_brightness_pct`.
+This is the stored level for an area. The visible brightness may change as the effect runs.
+The attribute appears only after a complete segment read under the same effect and when every segment in the area has the same level.
+
 On H6093, **Initialise projector lighting** replaces the current appearance to establish a recovery baseline.
 It turns the projector on at full brightness, sets both aurora patterns blue and sets the stars to 50% with flicker and movement off.
 Aurora movement controls physical motion separately from pattern speed.

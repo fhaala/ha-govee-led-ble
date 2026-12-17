@@ -22,7 +22,7 @@ This audit starts at f6ae3a78 on 2026-12-17. The [original project](https://gith
 
 | Capability | Current H16B0 implementation | Hardware evidence | Remaining gap / next action |
 |---|---|---|---|
-| Discovery and setup | Advertisements, Pact identity, revision-gated profile, setup readback | Proxy observed one Pact 1/3 encrypted advertisement. Isolated Core loaded modules | Recheck discovery after device/proxy reconnect and unknown revisions |
+| Discovery and setup | HA Bluetooth discovery, Pact identity, revision-gated profile, encrypted setup readback | Proxy observed one Pact 1/3 encrypted advertiser. Isolated Core commissioning tested with a simulated V2 lamp | Check physical commissioning and reconnect on the proxy |
 | Power and master brightness | Native light controls and readback | Owner regression 5/5; VM proxy 100→80→100 during scene, exact readback restored | Visible result for VM test unobserved. Capture next naturally occurring brightness fault |
 | RGB and Kelvin | Native full-device and segmented codecs, 2700–6500 K | Owner regression 2700/6500 K and RGB; segment intent restored in tests | Qualify arbitrary segment subsets and RGB/Kelvin mixtures through public HA operations |
 | Pole and base | Separate power entities, shared native source grammar, source-specific segment maps | Owner regression tested independent switches and colors, both visible source areas | Physical upper/lower base rings share one enable. Test external state changes and restart reconciliation |
@@ -39,7 +39,7 @@ This audit starts at f6ae3a78 on 2026-12-17. The [original project](https://gith
 | External state synchronization | Notifications/readback for power, brightness, mode, sources and pages | Repeated status readbacks and owner restart checks | Exercise state changes made in vendor app and verify entities refresh without stale optimistic values |
 | Static recovery and Effect Off | Shared recovery admission; conservative when baseline unknown | Owner reported effect-off restoration when baseline qualified; mixed retained static banks observed during music/scene | Persistent/cold recovery deliberately absent after failed experiment. Do not infer native Kelvin intent from RGB pages |
 | BLE reconnect | Shared guarded transport; reconnect reason diagnostics and incomplete-page invalidation | Simulated disconnect and late page coverage; live proxy session succeeds | No fresh reproducible radio fault captured. Record reason and page deadline on next natural incident |
-| HA entities | Primary light, Pole/Base lights and music sensitivity number | VM Core loads platforms; owner regression exercises core controls | Complete entity registry/translation and permission review against qualified profile |
+| HA entities | Primary light, Pole/Base lights with retained effect levels and music sensitivity number | Isolated Core registers one device, four visible entities and two hidden area switches. Owner regression exercises core controls | Confirm the real lamp's registered state, translations and control permissions |
 
 ## Studio gaps and acceptance plan
 
@@ -71,8 +71,13 @@ This audit starts at f6ae3a78 on 2026-12-17. The [original project](https://gith
 | Studio Canvas permission lifetime | Saved and snapshot Apply use the same static deployment. The existing permission check precedes storage and segment writes. | Change primary-light control permission after group one, retain read access and require rejection before group two. Verify all five pages for permitted and interrupted applications through a simulated radio. |
 | Catalogue recall | Before the workflow fix, 101 type-6 scene details decoded as layered content and failed the compiler's workflow check. 15 plain selectors passed. H607C admits layered edits. | All 116 H16B0 catalogue details must compile to the exact native packets. Preserve supported editing on H607C. No extra DIY route or unqualified revision. |
 | External read-only music mode | App Custom produced selector 0x82. Only writable selectors appear in the light's effect list. | Represent the observed mode without advertising an activation. Keep an unqualified subscription, inactive mode and unverified settings distinct. |
+| Commissioning and reconnect | An unsupported marker, an absent revision and a marker contradicting the advertisement each permit only scalar reads. An idle disconnect must not promote a conflicting radio identity. | Require translated HA errors and no writes on power and brightness requests. Recover from the conflict on a fresh qualified subscription. Confirm registered entities and retained levels under one selector. |
 
 ## Qualification log
+
+On 2026-12-17, 972 targeted tests passed including HA Bluetooth discovery, config flow, V2 setup, unload, registry and service dispatch. Simulated external scene, music, source enable and static changes reached the registered entities. The test peripheral received exactly the requested sensitivity and master writes. Unsupported, absent and conflicting revisions permitted only scalar queries. Releasing a conflicting connection no longer enables controls from the advertisement alone. A later matching subscription recovered the full profile. The source lights expose `retained_brightness_pct` only for a complete, uniform area under one observed effect. A selector change between pages, unexpected disconnect or incomplete read invalidates that observation.
+
+The full VM gate at 9ac24682 passed 10,125 Python cases with 79 skips, 89.63% coverage including branches, 350 parser cases, 378 frontend unit cases and 64 mobile WebKit cases.
 
 On 2026-12-17, 684 focused deployment, restoration, WebSocket and preview cases passed. The H16B0 simulator accepts power, source, mode and five-page replies through coordinator notifications. Twelve Live sessions covered Canvas, Luminous, Rainbow and edited Ocean with RGB, mixed RGB/2700 K and split 2700/6500 K. Cancel restored all 17 positions, colour intent, levels, source flags and master state. Missing and rejected upload acknowledgements blocked activation. A later foreground command and a lost subscription both prevented stale restoration.
 

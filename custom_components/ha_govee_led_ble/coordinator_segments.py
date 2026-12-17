@@ -56,6 +56,7 @@ class _SegmentMixin(_CoordinatorBase):
         self.segment_brightness_readable = False
         self.segment_state_source = "initial"
         self.segment_state_observed_at: str | None = None
+        self._retained_level_context: tuple[int, int, int] | None = None
         self._segment_groups_observed: set[int] = set()
         self._segment_query_colors: list[tuple[int, int, int]] | None = None
         self._segment_query_brightness: list[int] | None = None
@@ -107,6 +108,22 @@ class _SegmentMixin(_CoordinatorBase):
     @property
     def _segment_group_count(self) -> int:
         return self.profile.segment_group_count
+
+    @property
+    def retained_segment_levels_available(self) -> bool:
+        """Only present a complete bank read under the current effect."""
+        return (
+            self.profile.retained_segment_levels_in_effects
+            and self.is_on is True
+            and self.color_mode in (ParsedMode.MUSIC, ParsedMode.SCENE)
+            and self.segment_state_source == "observed"
+            and self.segment_brightness_readable
+            and not self._segment_query_incomplete
+            and not self._segment_groups_observed
+            and not self._unconfirmed_state_fields.intersection({"is_on", "color", "color_mode", "segment_brightness"})
+            and self._retained_level_context
+            == (self._profile_generation, self._selector_revision, self._mode_write_generation)
+        )
 
     def mark_segment_state_optimistic(
         self,
@@ -201,6 +218,16 @@ class _SegmentMixin(_CoordinatorBase):
         colours[offset : offset + count] = page_colours
         if page_brightness is not None:
             brightness[offset : offset + count] = page_brightness
+        # A selector change between pages invalidates the combined observation.
+        if not self._segment_groups_observed:
+            self._retained_level_context = (
+                (self._profile_generation, self._selector_revision, self._mode_write_generation)
+                if self.profile.retained_segment_levels_in_effects
+                and page_brightness is not None
+                and self.color_mode in (ParsedMode.MUSIC, ParsedMode.SCENE)
+                and self.source_field_fresh("color_mode")
+                else None
+            )
         self._segment_groups_observed.add(group)
         if len(self._segment_groups_observed) != self._segment_group_count:
             return ()
