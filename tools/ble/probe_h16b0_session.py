@@ -1297,6 +1297,8 @@ def main() -> None:
         if isinstance(exc, ModuleNotFoundError):
             report["hint"] = "Check Python dependencies and generated Kaitai module."
     print(json.dumps(report, indent=2))
+    if "error" in report:
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":
