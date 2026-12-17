@@ -481,6 +481,15 @@ class GoveeBLELight(_GoveeLightServicesMixin, GoveeBLEEntity, RestoreEntity, Lig
         )
         if active is not None:
             return active.display_label
+        profile = self.coordinator.profile
+        if (
+            self.coordinator.color_mode is ParsedMode.MUSIC
+            and self.coordinator.music_mode in profile.readback_music_modes
+            and self.coordinator.music_mode not in profile.music_modes
+        ):
+            # HA effect values must belong to effect_list. The lamp can report
+            # app-only music while no selectable effect represents that mode.
+            return None
         return EFFECT_OFF if self.effect_list else None
 
     @property
@@ -512,21 +521,20 @@ class GoveeBLELight(_GoveeLightServicesMixin, GoveeBLEEntity, RestoreEntity, Lig
             attrs["unconfirmed_state_fields"] = sorted(uncertain)
         if (scene_code := self.coordinator.unknown_scene_code) is not None:
             attrs["unknown_scene_code"] = scene_code
-        # Selector-only music profiles have an independent sensitivity readback.
-        # Expose it without presenting the initial default as a hardware observation.
-        if (
-            self.coordinator.profile.music_selector_only
-            and "sensitivity" in self.coordinator.profile.music_readback_fields
-        ):
-            if (
-                self.coordinator.color_mode is ParsedMode.MUSIC
-                and self.coordinator.source_field_fresh("color_mode")
-                and self.coordinator.source_field_fresh("music_sensitivity")
-                and not self.coordinator.control_state_uncertain("color_mode", "music_sensitivity")
-            ):
-                attrs["music_sensitivity"] = self.coordinator.music_sensitivity
-            else:
-                attrs["music_sensitivity"] = None
+        profile = self.coordinator.profile
+        if profile.music_selector_only and "sensitivity" in profile.music_readback_fields:
+            attrs["music_sensitivity"] = None
+            if (status := self.coordinator.observed_music_status) is not None:
+                slug, sensitivity = status
+                attrs["music_mode"] = slug
+                attrs["music_mode_label"] = dict(profile.music_readback_labels).get(
+                    slug, slug.replace("_", " ").title()
+                )
+                attrs["music_mode_read_only"] = slug not in profile.music_modes
+                if self.coordinator.source_field_fresh("color_mode") and self.coordinator.source_field_fresh(
+                    "music_sensitivity"
+                ):
+                    attrs["music_sensitivity"] = sensitivity
         if self.coordinator.profile.supports_segments:
             attrs["segment_colors"] = (
                 None

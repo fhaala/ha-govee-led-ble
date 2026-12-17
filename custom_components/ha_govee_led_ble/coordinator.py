@@ -372,7 +372,7 @@ class GoveeBLECoordinator(
         self.segment_kelvin: list[int | None] = [None] * self.profile.segment_count
         self._brightness_pct_known = False
         self._init_mode_state()
-        self._observed_music_sensitivity: tuple[int, str, int] | None = None
+        self._observed_music_status: tuple[int, str, int] | None = None
         self._init_video_state()
         self._init_segment_state()
         self._init_observation_state()
@@ -1952,7 +1952,7 @@ class GoveeBLECoordinator(
             return
         if not planned_release:
             self._recovery_invalidation_generation += 1
-            self._observed_music_sensitivity = None
+            self._observed_music_status = None
         from .projector_runtime import invalidate_appearance
 
         invalidate_appearance(self, retain=preserve_static_baseline)
@@ -2144,23 +2144,23 @@ class GoveeBLECoordinator(
                     self._power_write_generation,
                     self._profile_generation,
                 )
-        # A number entity presents the last complete observation, not an optimistic
-        # selector value or a requirement to keep the BLE subscription open.
+        # Keep each observed selector and its sensitivity together, including
+        # app-only modes. The number entity separately checks write admission.
         if self.profile.music_selector_only and "color_mode" in fields:
             if (
                 self.color_mode is ParsedMode.MUSIC
-                and self.music_mode in self.profile.music_modes
+                and self.music_mode in (self.profile.readback_music_modes or self.profile.music_modes)
                 and {"music_mode", "music_sensitivity"} <= set(fields)
                 and self.profile.music_sensitivity_min <= self.music_sensitivity <= self.profile.music_sensitivity_max
             ):
-                self._observed_music_sensitivity = (self._profile_generation, self.music_mode, self.music_sensitivity)
+                self._observed_music_status = (self._profile_generation, self.music_mode, self.music_sensitivity)
             elif self.color_mode is not ParsedMode.MUSIC or (
-                self._observed_music_sensitivity is not None
-                and self._observed_music_sensitivity[:2] != (self._profile_generation, self.music_mode)
+                self._observed_music_status is not None
+                and self._observed_music_status[:2] != (self._profile_generation, self.music_mode)
             ):
-                self._observed_music_sensitivity = None
+                self._observed_music_status = None
         if "is_on" in fields and not self.is_on:
-            self._observed_music_sensitivity = None
+            self._observed_music_status = None
         if ("rgb_color" in fields and self.rgb_color_source == "observed") or (
             "color_temp_kelvin" in fields and self.color_temp_kelvin_source == "observed"
         ):
@@ -3895,22 +3895,28 @@ class GoveeBLECoordinator(
         await self._async_change_installation((build_configured_strings(count, self.profile),), expected_strings=count)
 
     @property
-    def observed_music_sensitivity(self) -> int | None:
-        """Last confirmed value for presentation, including a clean idle BLE release."""
-        observation = self._observed_music_sensitivity
+    def observed_music_status(self) -> tuple[str, int] | None:
+        """Last confirmed mode and sensitivity, including a clean idle BLE release."""
+        observation = self._observed_music_status
         if (
             observation is not None
             and observation[:2] == (self._profile_generation, self.music_mode)
             and self.profile.music_selector_only
             and "sensitivity" in self.profile.music_readback_fields
-            and self.music_mode in self.profile.music_modes
+            and self.music_mode in (self.profile.readback_music_modes or self.profile.music_modes)
             and self.color_mode is ParsedMode.MUSIC
             and self.is_on
             and not self.control_state_uncertain("is_on", "color_mode", "music_mode", "music_sensitivity")
             and self.profile.music_sensitivity_min <= observation[2] <= self.profile.music_sensitivity_max
         ):
-            return observation[2]
+            return observation[1], observation[2]
         return None
+
+    @property
+    def observed_music_sensitivity(self) -> int | None:
+        """Only offer the slider for a confirmed, writable selector."""
+        status = self.observed_music_status
+        return status[1] if status is not None and status[0] in self.profile.music_modes else None
 
     async def async_set_music_sensitivity_level(self, value: int) -> None:
         """Change only the active selector's sensitivity, with fresh readback."""
@@ -3966,7 +3972,7 @@ class GoveeBLECoordinator(
                 if await self.async_observe_effect(expected) is not True:
                     raise ValueError("Device did not confirm music sensitivity")
             except BleakError, ValueError, TimeoutError, asyncio.CancelledError:
-                self._observed_music_sensitivity = None
+                self._observed_music_status = None
                 self._unconfirmed_state_fields.add("music_sensitivity")
                 self.async_set_updated_data(self.data or {})
                 raise
@@ -4052,7 +4058,7 @@ class GoveeBLECoordinator(
                 if await self.async_observe_effect(expected) is not True:
                     raise ValueError("Device did not confirm resident music switch")
             except BleakError, ValueError, TimeoutError, asyncio.CancelledError:
-                self._observed_music_sensitivity = None
+                self._observed_music_status = None
                 self._unconfirmed_state_fields.update(("color_mode", "music_mode", "music_sensitivity"))
                 self.async_set_updated_data(self.data or {})
                 raise

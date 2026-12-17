@@ -27,7 +27,7 @@ from custom_components.ha_govee_led_ble.const import (
 )
 from custom_components.ha_govee_led_ble.coordinator import GoveeBLECoordinator
 from custom_components.ha_govee_led_ble.coordinator_refresh import RefreshRequest
-from custom_components.ha_govee_led_ble.coordinator_status import ParsedMode
+from custom_components.ha_govee_led_ble.coordinator_status import ParsedMode, StatusDomain
 from custom_components.ha_govee_led_ble.effect_active_workspace import (
     ActiveEffectWorkspace,
     ActiveEffectWorkspaceRepository,
@@ -98,8 +98,10 @@ from custom_components.ha_govee_led_ble.light_services import (
 from custom_components.ha_govee_led_ble.music_commands import prepare_music_request
 from custom_components.ha_govee_led_ble.music_semantics import music_variant
 from custom_components.ha_govee_led_ble.native_scenes import build_native_scene_packets
+from custom_components.ha_govee_led_ble.number import GoveeBLEMusicSensitivity
 from custom_components.ha_govee_led_ble.scenes import MODEL_SCENE_LABELS, MODEL_SCENES, SCENE_ENTRIES, SCENES
 from custom_components.ha_govee_led_ble.transport import WRITE_UUID, xor_checksum
+from tests.coordinator_test_support import frame
 from tests.storage_test_double import InMemoryVersionedDocumentStore
 
 
@@ -3110,13 +3112,89 @@ def test_segment_colors_attribute_present(light, mock_coordinator):
         (ParsedMode.COLOUR, True, None),
     ],
 )
-def test_h16b0_music_sensitivity_attribute(mock_coordinator, monkeypatch, mode, fresh, expected):
-    mock_coordinator.profile = device_profile("H16B0", 1, 3)
-    mock_coordinator.color_mode = mode
-    mock_coordinator.music_sensitivity = 28
-    monkeypatch.setattr(mock_coordinator, "source_field_fresh", lambda field: fresh)
-    entity = GoveeBLELight(mock_coordinator)
+def test_h16b0_music_sensitivity_attribute(hass, monkeypatch, mode, fresh, expected):
+    coord = GoveeBLECoordinator(hass, "AA:BB:CC:DD:EE:FF", "H16B0", configuration_url=None)
+    coord.profile = device_profile("H16B0", 1, 3)
+    coord.is_on = True
+    coord.color_mode = mode
+    coord.music_mode = "luminous"
+    coord.music_sensitivity = 28
+    coord._mark_received(StatusDomain.COLOUR_MODE, "color_mode", "music_mode", "music_sensitivity")
+    monkeypatch.setattr(coord, "source_field_fresh", lambda field: fresh)
+    entity = GoveeBLELight(coord)
     assert entity.extra_state_attributes["music_sensitivity"] == expected
+
+
+@pytest.mark.parametrize("pact", [(1, 3), (1, 1)])
+async def test_external_music_custom_readback_does_not_authorise_a_selector_or_slider(hass, pact):
+    coord = GoveeBLECoordinator(hass, "AA:BB:CC:DD:EE:FF", "H16B0", configuration_url=None)
+    radio = MagicMock(is_connected=True, start_notify=AsyncMock(), write_gatt_char=AsyncMock())
+    coord._client = radio
+    await coord._start_notify()
+    coord._observe_pact(*pact)
+    receive = radio.start_notify.await_args.args[1]
+    light = GoveeBLELight(coord)
+    number = GoveeBLEMusicSensitivity(SimpleNamespace(runtime_data=coord))
+    for prefix in ("aa0101", "aa0513821c8900ff00000000"):
+        receive(None, bytearray(frame(prefix)))
+    assert not number.available and number.native_value is None
+    assert not any("paired" in label.lower() or "custom" in label.lower() for label in light.effect_list)
+    if pact == (1, 1):
+        assert light.effect_list == []
+        assert "music_mode" not in light.extra_state_attributes
+        radio.write_gatt_char.assert_not_awaited()
+        return
+    assert coord.music_mode == "paired"
+    assert light.effect is None
+    attrs = light.extra_state_attributes
+    assert attrs["music_mode"] == "paired"
+    assert attrs["music_mode_label"] == "Custom"
+    assert attrs["music_mode_read_only"] is True
+    assert attrs["music_sensitivity"] == 28
+    with pytest.raises(ValueError, match="active supported music mode"):
+        await coord.async_set_music_sensitivity_level(47)
+
+    receive(None, bytearray(frame("aa0513516307000000ff0000")))
+    attrs = light.extra_state_attributes
+    assert light.effect in light.effect_list and "Luminous" in light.effect
+    assert attrs["music_mode"] == "luminous"
+    assert attrs["music_mode_label"] == "Luminous"
+    assert attrs["music_mode_read_only"] is False
+    assert attrs["music_sensitivity"] == number.native_value == 99
+    coord.music_sensitivity = 45
+    assert light.extra_state_attributes["music_sensitivity"] == number.native_value == 99
+    coord._unconfirmed_state_fields.add("music_mode")
+    assert light.extra_state_attributes.get("music_mode") is None
+    assert light.extra_state_attributes["music_sensitivity"] is None
+    assert number.native_value is None
+    receive(None, bytearray(frame("aa0513511c08015dff110000")))
+    assert light.extra_state_attributes["music_sensitivity"] == number.native_value == 28
+    receive(None, bytearray(frame("aa05047c3e")))
+    assert light.effect == "Ocean"
+    assert light.extra_state_attributes.get("music_mode") is None
+    assert light.extra_state_attributes["music_sensitivity"] is None
+    assert number.native_value is None
+    radio.write_gatt_char.assert_not_awaited()
+
+
+@pytest.mark.parametrize("planned", [True, False])
+async def test_external_music_observation_lifetime_across_disconnect(hass, planned):
+    coord = GoveeBLECoordinator(hass, "AA:BB:CC:DD:EE:FF", "H16B0", configuration_url=None)
+    radio = MagicMock(is_connected=True, start_notify=AsyncMock(), write_gatt_char=AsyncMock())
+    coord._client = radio
+    await coord._start_notify()
+    coord._observe_pact(1, 3)
+    receive = radio.start_notify.await_args.args[1]
+    light = GoveeBLELight(coord)
+    for prefix in ("aa0101", "aa0513516307000000ff0000"):
+        receive(None, bytearray(frame(prefix)))
+    assert light.extra_state_attributes["music_mode"] == "luminous"
+    coord._clear_client_state(radio, planned_release=planned)
+    receive(None, bytearray(frame("aa0513821c8900ff00000000")))
+    assert light.extra_state_attributes.get("music_mode") == ("luminous" if planned else None)
+    assert coord.observed_music_sensitivity == (99 if planned else None)
+    assert light.extra_state_attributes["music_sensitivity"] is None
+    radio.write_gatt_char.assert_not_awaited()
 
 
 def test_h6199_segment_surface_is_exposed(h6199_light):

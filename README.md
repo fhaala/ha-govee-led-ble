@@ -80,6 +80,10 @@ Completed static writes can establish that appearance on write-only devices, but
 Disabling Live or closing the editor restores the appearance owned by the preview; explicit Apply or newer lighting controls take precedence.
 Restoring a previously off light may briefly illuminate it before turning it off again.
 
+On the H16B0, the primary light reports `music_mode`, `music_mode_label` and `music_mode_read_only` after a confirmed music reply.
+The app's **Custom** mode uses the internal name `paired`. You can see this mode in the attributes even though it has no selectable effect or writable sensitivity slider.
+The `music_sensitivity` attribute requires a current Bluetooth observation. For the 13 writable modes, the number entity also retains the last confirmed value during a normal idle disconnect.
+
 On H6093, **Initialise projector lighting** replaces the current appearance to establish a recovery baseline.
 It turns the projector on at full brightness, sets both aurora patterns blue and sets the stars to 50% with flicker and movement off.
 Aurora movement controls physical motion separately from pattern speed.

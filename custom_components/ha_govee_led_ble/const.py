@@ -725,6 +725,7 @@ class ModelProfile:
     music_grammar: str | None = None
     music_modes: tuple[str, ...] = ()
     readback_music_modes: tuple[str, ...] = ()
+    music_readback_labels: tuple[tuple[str, str], ...] = ()
     music_readback_ambiguous: bool = False
     music_readback_fields: frozenset[str] = frozenset()
     music_variants: tuple[MusicVariant, ...] = ()
@@ -1933,6 +1934,7 @@ MODEL_PROFILES: dict[str, ModelProfile] = {
             "separation",
             "paired",
         ),
+        music_readback_labels=(("paired", "Custom"),),
         music_selector_only=True,
         music_resident_switch_without_static_history=True,
         music_readback_fields=frozenset({"sensitivity"}),
