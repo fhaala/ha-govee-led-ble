@@ -20,10 +20,10 @@ Keep probe scripts and fork CI separate from any future upstream proposal.
 The ARM64 VM uses a checkout-local environment. From the repository root,
 run `source .build/env` before invoking Make. The ignored environment points
 to user-installed Node 26.15.0, Kaitai 0.11, Java 21 and uv, local browser
-libraries and a VM-only asyncio polling adjustment. Socket sends from
-worker threads are denied here. The adjustment limits selector waits to
-10 ms so that queued callbacks run. Timing results need confirmation in
-an unrestricted test environment. Keep the adjustment out of shipped code.
+libraries and fonts. Request scoped permission for local test sockets and
+WebKit IPC. The Vite fixture server binds to 127.0.0.1. The VM launcher
+retains unpacked library paths and skips Playwright's OS package inventory.
+The earlier asyncio polling adjustment is disabled.
 
 Run `.venv/bin/python .build/core.py --smoke` for one Core startup and stop.
 Omit the flag for a foreground instance. Core loads the local component,
@@ -32,11 +32,13 @@ run onboarding, create device entries or connect to Bluetooth. Its private
 storage stays under `.build/ha`. Avoid the default CLI bootstrap, which
 automatically starts additional services outside this smoke test.
 
-The sandbox mounts the original Git metadata read-only. The first two
-commits are on the original branch. Run `.build/git-local log -5 --oneline`
-to inspect the continuation in the local repository sharing this worktree.
-Preserve the bundle before cleaning ignored files. Do not apply it over
-the existing modified worktree.
+Use the original checkout for all Git operations. Request scoped write
+permission if Git metadata is read-only. The original branch advanced
+from 4877d2bb to 4c97107f after verifying ancestry and matching the working
+files. All six commit IDs since 1538ea63 are preserved. Git fsck passed.
+The full backup is `.build/backup-4c97107f.bundle`. Verify it with
+`sha256sum -c .build/backup-4c97107f.sha256` and `git bundle verify
+.build/backup-4c97107f.bundle`. Preserve it before cleaning ignored files.
 
 ## Review and decisions
 
@@ -60,16 +62,12 @@ critical decisions through chat. There is no unattended external notifier.
 
 ## Remaining work
 
-1. Re-run the gate inside a sandbox that permits local test servers and
-   WebKit IPC. The browser launcher in the VM copy retains local library
-   paths. OS package detection was skipped for a launch diagnostic because
-   the libraries were unpacked locally. A browser page still requires IPC.
-2. Keep the master brightness incident open. Synthetic notifications
+1. Keep the master brightness incident open. Synthetic notifications
    reproduce interleaving with stable levels. They cannot establish why
    a connection became stale or whether a real lamp visibly changed.
    For an interrupted paint, trace write confirmation across
    the subscription change before altering reconciliation.
-3. Preserve the existing cold-start recovery refusal. Unknown intent
+2. Preserve the existing cold-start recovery refusal. Unknown intent
    after disconnect cannot be inferred from palette bytes. Additional
    firmware and custom authoring need independent evidence.
 
@@ -88,8 +86,19 @@ Both CLI cases and both master/source partitions passed in the full run.
 Ruff, Vulture, mypy (472 files), frontend type checking, 375 frontend unit
 tests, 350 parser tests and independent generated-output comparisons passed.
 
-Final source 076e9de9. The 10,154 Python cases produced 9,973 passes,
+Initial restricted run on 076e9de9. The 10,154 Python cases produced 9,973 passes,
 79 skips and 102 failures at local aiohttp socket creation. Coverage
 including branches was 88.68% on this incomplete run. The gate stopped
 before browser tests. See `.build/final-check.log`, `.build/coverage.log`
 and `.build/web5.log`. The branch is not cleared for publication.
+
+On 4c97107f all 102 previously blocked cases passed with local socket
+permission and unchanged assertions. The exact test IDs are recorded in
+`.build/socket-tests.txt` and the result in `.build/socket-rerun.log`.
+
+The first browser run reached WebKit but could not initialise EGL.
+The VM environment now points to Mesa's local EGL vendor and DRI driver
+directories and uses software rendering without a display. With these
+settings, `make check` passed on 4c97107f. Python reported 10,075 passes
+and 79 skips with 89.57% coverage including branches. All 63 mobile
+WebKit tests passed. See `.build/vm-verified.log`. No assertions changed.
