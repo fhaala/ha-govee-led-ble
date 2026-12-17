@@ -28,7 +28,7 @@ from .effect_limits import (
 from .layered_scene_decoder import RETAINED_WORKSHOP_GRAMMARS
 
 EDITOR_API_VERSION: Final = 26
-EDITOR_ASSET_VERSION: Final = 56
+EDITOR_ASSET_VERSION: Final = 57
 EFFECT_COMPILER_VERSION: Final = 13
 RELEASE_CAPABILITY_SCHEMA_VERSION: Final = 1
 
@@ -694,6 +694,15 @@ RELEASE_CAPABILITY_CONTRACT: Final = (
         "scene_builtin",
         _R.STUDIO_SCENE_APPLY,
         _S.NATIVE_EFFECT_SELECTION,
+        _V.SELECTION_ONLY,
+    ),
+    _capability(
+        "H16B0",
+        _W.LAYERED_SCENES,
+        "Layered scenes",
+        "scene_layered",
+        _R.STUDIO_CUSTOM_APPLY,
+        _S.MODEL_SCENE_ENGINE,
         _V.SELECTION_ONLY,
     ),
     _capability(

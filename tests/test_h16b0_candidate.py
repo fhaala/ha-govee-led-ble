@@ -324,14 +324,22 @@ def test_h16b0_native_scene_application_contract():
     profile = device_profile("H16B0", 1, 3)
     assert {cap.workflow for cap in release_capabilities_for_model("H16B0")} == {
         CapabilityWorkflow.NATIVE_SCENES,
+        CapabilityWorkflow.LAYERED_SCENES,
         CapabilityWorkflow.NATIVE_MUSIC,
     }
     assert require_effect_route("H16B0", CapabilityWorkflow.NATIVE_SCENES, profile=profile) == "H607C"
+    assert require_effect_route("H16B0", CapabilityWorkflow.LAYERED_SCENES, profile=profile) == "H607C"
     assert require_effect_route("H16B0", CapabilityWorkflow.NATIVE_MUSIC, profile=profile) == "H607C"
     with pytest.raises(ValueError):
         require_effect_route("H16B0", CapabilityWorkflow.NATIVE_SCENES, profile=device_profile("H16B0", 1, 1))
+    with pytest.raises(ValueError):
+        require_effect_route("H16B0", CapabilityWorkflow.LAYERED_SCENES, profile=device_profile("H16B0", 1, 1))
     for workflow in CapabilityWorkflow:
-        if workflow not in {CapabilityWorkflow.NATIVE_SCENES, CapabilityWorkflow.NATIVE_MUSIC}:
+        if workflow not in {
+            CapabilityWorkflow.NATIVE_SCENES,
+            CapabilityWorkflow.LAYERED_SCENES,
+            CapabilityWorkflow.NATIVE_MUSIC,
+        }:
             with pytest.raises(ValueError):
                 require_effect_route("H16B0", workflow, profile=profile)
 

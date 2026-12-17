@@ -1936,7 +1936,7 @@ MODEL_PROFILES: dict[str, ModelProfile] = {
         music_selector_only=True,
         music_resident_switch_without_static_history=True,
         music_readback_fields=frozenset({"sensitivity"}),
-        effect_workflows=frozenset({"native_scenes", "native_music"}),
+        effect_workflows=frozenset({"native_scenes", "layered_scenes", "native_music"}),
     ),
     "H1771": ModelProfile(
         "H1771 Wallwash Table Lamp",

@@ -6,7 +6,8 @@ import { PanelPreviewController } from "../../src/panel-preview-controller";
 import type { LivePreviewInteraction } from "../../src/live-preview-controller";
 import { blankAdvancedContent } from "../../src/advanced-effect-model";
 import { buildCustomEffectEntries } from "../../src/custom-effect-list";
-import { decodeCustomCatalogue, decodeDevices } from "../../src/validation";
+import { decodeCustomCatalogue, decodeDevices, decodeSceneDetail, effectContentToWire } from "../../src/validation";
+import { AdvancedEffectEditorController } from "../../src/advanced-effect-editor-controller";
 import type { CustomEffectCatalogue, LibraryItem, ModelSku, MusicProfileContent } from "../../src/types";
 import { device, painted, h6199Catalogue, installH6199Catalogue, item, panelModal, panelControllerHarness } from "./panel-test-support";
 
@@ -618,6 +619,44 @@ test("explicit New Reset restores its name while layered scene Reset retains its
 
   expect(model.name).toBe("Scene heading");
   expect(model.content).toEqual(scene);
+});
+
+test("H16B0 edits a catalogue layer independently of new Advanced DIY and retains the native template", () => {
+  const model = new PanelModel(() => undefined);
+  const lamp = decodeDevices(backendContracts.responses.devices).find(value => value.model === "H16B0")!;
+  const detail = decodeSceneDetail(backendContracts.responses.scene_details.scene_layered);
+  const content = detail.content;
+  if (content.kind !== "scene_layered") throw new Error("Missing layered scene fixture");
+  expect(content.template.sku).toBe(lamp.model);
+  expect(lamp.custom_effects.advanced).toBe("unsupported");
+  model.devices = [lamp];
+  model.selectedDeviceId = lamp.config_entry_id;
+  model.isAdmin = true;
+  model.liveApplyEnabled = false;
+  const controller = editor(model);
+  controller.openSceneEditor({ content, name: detail.scene.display_name, config_entry_id: lamp.config_entry_id });
+  expect(model.previewCapability).toBeUndefined();
+  model.contentCompatibility = {
+    deviceId: lamp.config_entry_id, content: model.content, result: { state: "compatible", reasons: [] },
+  };
+  expect(model.previewCapability).toBe("supported");
+  const layers = new AdvancedEffectEditorController();
+  layers.sync({ kind: "advanced", layers: content.effect.layers }, false);
+  const edited = layers.updatePalette([[1, 2, 3]]);
+  if (!edited) throw new Error("Layer was read-only");
+  controller.advancedContentChanged(edited, "committed");
+  expect(effectContentToWire(model.content)).toEqual({
+    ...content,
+    effect: { layers: [{ ...content.effect.layers[0], palette: [[1, 2, 3]] }, ...content.effect.layers.slice(1)] },
+  });
+  expect(model.previewCapability).toBeUndefined();
+  const legacy = { ...lamp, effect_compatibilities: undefined };
+  model.devices = [legacy];
+  expect(model.previewCapability).toBe("supported");
+  controller.resetContent();
+  expect(model.content).toEqual(content);
+  model.devices = [{ ...legacy, catalogue: { ...lamp.catalogue!, workflows: [] } }];
+  expect(model.previewCapability).toBe("unsupported");
 });
 
 test("future model profile defaults come from catalogue limits and templates", () => {

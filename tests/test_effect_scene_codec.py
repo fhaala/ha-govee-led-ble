@@ -13,7 +13,7 @@ import pytest
 from kaitaistruct import KaitaiStream
 
 from custom_components.ha_govee_led_ble import effect_contracts
-from custom_components.ha_govee_led_ble.const import MODEL_PROFILES, ModelProfile, get_profile
+from custom_components.ha_govee_led_ble.const import MODEL_PROFILES, ModelProfile, device_profile, get_profile
 from custom_components.ha_govee_led_ble.effect_compiler import (
     ActivationMode,
     CompatibilityState,
@@ -80,6 +80,63 @@ def _decode_native_scene(scene_ref: CatalogueRef, payload: bytes, *, family: int
 @pytest.fixture
 def h607c_catalogue():
     return SCENE_ENTRIES["H607C"]
+
+
+def test_floor_lamp_3_studio_details_compile_to_the_exact_native_catalogue():
+    model = "H16B0"
+    profile = device_profile(model, 1, 3)
+    counts = Counter()
+    layers = 0
+    for entry in SCENE_ENTRIES[model]:
+        detail = scene_detail_payload(model, entry.scene_id, entry.effect_id, profile=profile)
+        assert detail["content"] == detail["catalogue_content"]
+        content = effect_content_from_dict(json.loads(json.dumps(detail["content"])))
+        item = LibraryItem.new(entry.display_name, content)
+        assert compatibility(item, model, profile=profile).state is CompatibilityState.COMPATIBLE
+        compiled = compile_effect(item, model, profile=profile)
+        validate_compiled_geometry(compiled, profile)
+        assert compiled.packets == tuple(build_native_scene_packets(model, entry, profile=profile))
+        assert compiled.diy_code == entry.code
+        assert compiled.selector_kind == "scene"
+        counts[compiled.content_kind] += 1
+        if entry.scene_type == 6:
+            assert isinstance(content, LayeredScene)
+            layers += len(content.effect.layers)
+            assert encode_layered_scene(content, scene_type=6) == _raw_param(entry)
+            assert compiled.workflow is CapabilityWorkflow.LAYERED_SCENES
+            assert compiled.upload_subtype == 0x0A
+            assert "native_diy_positive_ack_required" in compiled.evidence_codes
+            assert "scene_payload_readback_unavailable" in compiled.evidence_codes
+        else:
+            assert isinstance(content, BuiltinScene)
+            assert compiled.upload_packets == ()
+    assert counts == {"scene_builtin": 15, "scene_layered": 101}
+    assert layers == 385
+
+
+def test_floor_lamp_3_ocean_edit_preserves_every_other_field_and_requires_qualified_pact():
+    model = "H16B0"
+    entry = next(scene for scene in SCENE_ENTRIES[model] if scene.code == 15996)
+    original = decode_catalogue_layered_scene(model, entry)
+    assert original is not None
+    first, *others = original.effect.layers
+    changed = replace(first, palette=((1, 2, 3), *first.palette[1:]))
+    edited = replace(original, effect=replace(original.effect, layers=(changed, *others)))
+    item = LibraryItem.new("Ocean edit", edited)
+    profile = device_profile(model, 1, 3)
+    compiled = compile_effect(item, model, profile=profile)
+    native = build_native_scene_packets(model, entry, profile=profile)
+    assert compiled.activation_packet == native[-1]
+    assert compiled.upload_packets != tuple(native[:-1])
+    envelope = reassemble_a3(compiled.upload_packets)
+    body = envelope[2 : 2 + len(_raw_param(entry))]
+    assert decode_layered_scene(edited.template, body, scene_type=6).effect == edited.effect
+    assert reassemble_a3(native[:-1]).replace(bytes(first.palette[0]), bytes((1, 2, 3)), 1) == envelope
+    for unsupported in (device_profile(model, 1, 1), device_profile(model, None, None)):
+        with pytest.raises(ValueError):
+            compile_effect(item, model, profile=unsupported)
+        with pytest.raises(ValueError):
+            validate_compiled_geometry(compiled, unsupported)
 
 
 def test_h607c_endpoint_layers_round_trip_and_compile_without_a_second_marker(h607c_catalogue):

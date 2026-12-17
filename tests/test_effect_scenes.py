@@ -14,6 +14,7 @@ from homeassistant.core import HomeAssistant
 from custom_components.ha_govee_led_ble import effect_scenes
 from custom_components.ha_govee_led_ble.const import device_profile, get_profile
 from custom_components.ha_govee_led_ble.effect_domain import (
+    LayeredScene,
     NativeEffect,
     effect_content_from_dict,
     effect_content_to_dict,
@@ -31,6 +32,7 @@ from custom_components.ha_govee_led_ble.effect_scenes import (
     scene_detail_payload,
 )
 from custom_components.ha_govee_led_ble.h60a6_effects import encode_native_body
+from custom_components.ha_govee_led_ble.layered_scene_decoder import encode_layered_scene
 from custom_components.ha_govee_led_ble.native_effect import NativeDiyLayer, NativePaintLayer
 from custom_components.ha_govee_led_ble.native_scenes import resolve_native_scene_body
 from custom_components.ha_govee_led_ble.scenes import (
@@ -91,6 +93,61 @@ async def test_native_scene_details_and_defaults_preserve_manual_layer_speeds(ha
     coordinator.async_apply_native_scene.assert_awaited_once_with(
         resolved.key, scene_entry=scene, speed_index=None, canonical_body=encode_native_body(edited)
     )
+
+
+async def test_floor_lamp_3_layered_default_round_trip_apply_and_reset(hass):
+    model = "H16B0"
+    scene = next(item for item in SCENE_ENTRIES[model] if item.code == 15996)
+    profile = device_profile(model, 1, 3)
+    coordinator = SimpleNamespace(model=model, profile=profile, async_apply_native_scene=AsyncMock())
+    entry = SimpleNamespace(entry_id="entry-a", runtime_data=coordinator)
+    store = InMemoryVersionedDocumentStore()
+    repository = NativeSceneDefaultRepository(store)
+    await repository.async_load()
+
+    detail = scene_detail_payload(model, scene.scene_id, scene.effect_id, profile=profile)
+    original = effect_content_from_dict(cast(dict[str, Any], detail["content"]))
+    assert isinstance(original, LayeredScene)
+    first, *others = original.effect.layers
+    layer = replace(first, palette=((5, 6, 7), *first.palette[1:]))
+    edited = replace(original, effect=replace(original.effect, layers=(layer, *others)))
+    resolved = await async_set_scene_default(
+        entry,
+        scene_id=scene.scene_id,
+        effect_id=scene.effect_id,
+        content=effect_content_to_dict(edited),
+        updated_at=TIMESTAMP,
+        scene_defaults=repository,
+    )
+    repository = NativeSceneDefaultRepository(store)
+    await repository.async_load()
+    stored = scene_default_for(repository, entry.entry_id, model, resolved.key, scene)
+    assert stored is not None
+    restored = scene_detail_payload(model, scene.scene_id, scene.effect_id, profile=profile, scene_default=stored)
+    assert restored["catalogue_content"] == detail["content"]
+    content = effect_content_from_dict(cast(dict[str, Any], restored["content"]))
+    assert isinstance(content, LayeredScene)
+    assert content.effect == edited.effect
+    assert scene_default_for(repository, "entry-b", model, resolved.key, scene) is None
+    coordinator.async_apply_native_scene.assert_not_awaited()
+
+    await async_apply_scene(
+        hass,
+        entry,
+        scene_id=scene.scene_id,
+        effect_id=scene.effect_id,
+        speed_index=None,
+        user_id="admin",
+        scene_defaults=repository,
+    )
+    coordinator.async_apply_native_scene.assert_awaited_once_with(
+        resolved.key, scene_entry=scene, speed_index=None, canonical_body=encode_layered_scene(edited, scene_type=6)
+    )
+    await async_reset_scene_default(
+        entry, scene_id=scene.scene_id, effect_id=scene.effect_id, scene_defaults=repository
+    )
+    assert scene_default_for(repository, entry.entry_id, model, resolved.key, scene) is None
+    assert coordinator.async_apply_native_scene.await_count == 1
 
 
 def test_bodyless_native_scene_keeps_selector_identity(monkeypatch):

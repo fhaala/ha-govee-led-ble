@@ -676,8 +676,11 @@ export class PanelModel {
           ? device.custom_effects.painted
           : device.custom_effects.single;
       case "advanced":
-      case "scene_layered":
         return device.custom_effects.advanced;
+      case "scene_layered":
+        return this.content.template.sku === device.model && this.modelCatalogue?.workflows.some(workflow =>
+          workflow.id === "layered_scenes" && workflow.content_kind === "scene_layered" && workflow.application !== "planned")
+          ? "supported" : "unsupported";
       case "music_profile":
         return device.profiles.music;
       case "video_profile":
