@@ -157,3 +157,38 @@ new palette after reconnect. No additional hardware writes were needed.
 89.57% coverage including branches. The 350 independent parser cases,
 375 frontend unit tests and 63 mobile WebKit cases passed. The local log
 is `.build/check-25a88718.log`. No release or publication was performed.
+
+## Development branch operation
+
+The development branch starts at 29107738. The first milestone a9ccbb00
+adds a connected timeout case to the existing disconnect regression.
+On paint failure the simulated source-colour reconciliation retires the
+client. A level timeout leaves the subscription marked incomplete.
+Neither case accepts a late fifth page or repeats the command. The new
+subscription needs all 17 positions. This is simulated evidence only.
+
+| Operation | Scope | Acceptance |
+| --- | --- | --- |
+| Local candidate | Exact clean development tip, locked dependencies | Full Make gate, deterministic HACS ZIP, matching version, checksum and isolated import |
+| Recovery | VM user timer and persistent pending work | One worker, bounded retries, no idle model calls, no automatic hardware access |
+| Publication | Fork development branch only | Audit pending commits and triggers, verify remote tip, reserve a new tag, verify uploaded ZIP, publish as prerelease with Latest disabled |
+| Notifications | Operator only | Fixed messages for decisions, permissions, hardware problems and qualified candidates. No diagnostics or secrets |
+
+### Resuming in the VM
+
+Run `git status -sb` first. Use `systemctl --user status govee-maintenance.timer`
+and inspect `~/.local/state/govee-maintenance/state.json` for pending work.
+The VM keeps its runner under `~/.local/lib/govee-maintenance`. This is a
+local operator service, outside the HACS integration. Its timer checks for
+pending work. A completed queue stays idle. A paused queue needs the named
+prerequisite or explicit review. Stop the timer before manual development
+and check that the service is inactive. Never start a second worker during
+a running check. Leave dirty work intact for review after an interruption.
+Do not run `make clean` in the VM checkout. It deletes local VM state.
+
+Release evidence belongs under the user state directory, indexed by
+commit. Keep the candidate notes, ZIP, checksum, check log and Git bundle
+together. Never publish the log, bundle, local runner or private files.
+Record source SHA and package version in the notes. Hardware results
+from earlier builds do not qualify a new install. If a tag or release
+already exists, stop and inspect it before choosing the next number.
