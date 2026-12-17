@@ -76,7 +76,7 @@ from .effect_preview import (
     PreviewStatus,
     PreviewTargetUnavailableError,
 )
-from .effect_runtime import active_workspace_matches, async_prepare_application
+from .effect_runtime import EffectStateReadError, active_workspace_matches, async_prepare_application
 from .effect_scenes import (
     async_apply_scene,
     async_reset_scene_default,
@@ -1931,6 +1931,8 @@ def _send_error(
     code: str,
     error: str | Exception,
 ) -> None:
+    if code == "apply_failed" and isinstance(error, EffectStateReadError):
+        code = "state_unavailable"
     _log_failure(hass, msg, code, error)
     connection.send_error(msg["id"], code, str(error))
 

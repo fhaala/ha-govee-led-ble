@@ -1175,6 +1175,9 @@ def physical(hass, monkeypatch, request):
         coordinator._apply_configured_strings(1)
         coordinator._configured_strings_confirmed = True
     count = coordinator.profile.segment_count
+    if model == "H16B0":
+        pact = pact or (1, 3)
+        count = device_profile(model, *pact).segment_count
     state = {
         "on": True,
         "brightness": 37,
@@ -1186,6 +1189,14 @@ def physical(hass, monkeypatch, request):
         "scene": None,
         "ic_count": coordinator.profile.physical_ic_count or 50,
     }
+    if model == "H16B0":
+        state.update(
+            colours=[(10, 20, 30)] * count,
+            relative=[40] * 8 + [60] * 9,
+            sources=[True, True],
+            retained_palette=True,
+            upload=[],
+        )
     if model == "H1771":
         state.update(
             colours=[(255, 255, 255), (255, 147, 44), (255, 0, 0), (204, 219, 255)],
@@ -1224,6 +1235,18 @@ def physical(hass, monkeypatch, request):
     async def transmit(_uuid, packet, **_kwargs):
         state["packets"].append(packet)
         fault = state["fault"]
+        if model == "H16B0" and packet[0] == 0xA3:
+            if packet[1] == 0:
+                state["upload"] = []
+            state["upload"].append(packet)
+            if packet[1] == 255:
+                assert reassemble_a3(state["upload"])[2] == 0x0A
+                assert coordinator._upload_ack is not None
+                if fault != "missing_upload_ack":
+                    coordinator._notify_callback(
+                        None, bytearray(frame("a30a01" if fault == "upload_ack" else "a30a00"))
+                    )
+            return
         if model == "H6093" and packet[0] == 0xA3:
             if packet[1] == 0:
                 state["upload"] = []
@@ -1253,6 +1276,8 @@ def physical(hass, monkeypatch, request):
                 state["on"] = bool(packet[2])
                 if model == "H6093":
                     state["speaker"] = False
+            elif packet[1] == 0x30 and model == "H16B0":
+                state["sources"][packet[2]] = bool(packet[3])
             elif packet[1:3] == b"\x30\x01" and model == "H6093":
                 state["on"] = bool(packet[3])
             elif packet[1] == 0x30 and model == "H6093":
@@ -1292,6 +1317,9 @@ def physical(hass, monkeypatch, request):
             elif packet[:3] in {b"\x33\x05\x13", b"\x33\x05\x11", b"\x33\x05\x16", b"\x33\x05\x0a"}:
                 state["scene"] = None
                 state["mode_body"] = list(packet[2:19])
+                if model == "H16B0":
+                    assert packet[2] == 0x13 and packet[5:19] == bytes(14)
+                    state["mode_body"][3:10] = bytes.fromhex("08015dff110000")
             elif packet[1] == 0x36 and model == "H1771":
                 state["sources"][packet[2]] = bool(packet[3])
             elif packet[1] == 0xA3:
@@ -1341,6 +1369,10 @@ def physical(hass, monkeypatch, request):
                 )
             elif domain == 4 and fault != "missing_brightness":
                 coordinator._notify_callback(None, reply(4, [state["brightness"]]))
+            elif domain == 7 and model == "H16B0" and packet[2] == 8 and fault != "missing_flags":
+                pole, base = state["sources"]
+                flags = int(state["on"]) | (2 if pole else 0) | (4 if base else 0)
+                coordinator._notify_callback(None, reply(7, [8, state["brightness"], flags]))
             elif domain == 0xEF and model == "H6093" and fault != "missing_pact":
                 coordinator._notify_callback(None, reply(0xEF, [*pact[0].to_bytes(2, "big"), pact[1]]))
             elif domain == 5 and fault != "missing_mode":
@@ -1445,7 +1477,7 @@ def physical(hass, monkeypatch, request):
     coordinator._client = client
     coordinator._notification_token = object()
     coordinator._notify_started_monotonic = time.monotonic() - 1
-    if model == "H6093":
+    if model in {"H6093", "H16B0"}:
         coordinator._observe_pact(*pact)
     elif model in {"H617A", "H617E"}:
         qualify_coordinator_identity(coordinator, pact=None, firmware="1.00.00", hardware="1.00.00")
@@ -1457,7 +1489,7 @@ def physical(hass, monkeypatch, request):
             client.is_connected = True
             coordinator._client = client
             await coordinator._start_notify()
-            if model == "H6093":
+            if model in {"H6093", "H16B0"}:
                 coordinator._observe_pact(*pact)
         if model in {"H617A", "H617E"}:
             qualify_coordinator_identity(coordinator, pact=None, firmware="1.00.00", hardware="1.00.00")
@@ -1472,6 +1504,269 @@ def physical(hass, monkeypatch, request):
         coordinator, "async_refresh_segments", lambda *, timeout=0.02: segments(timeout=min(timeout, 0.02))
     )
     return coordinator, state
+
+
+def _floor_lamp_item(kind):
+    from custom_components.ha_govee_led_ble.effect_domain import MusicProfile, StaticRgbComposition
+    from custom_components.ha_govee_led_ble.layered_scene_decoder import decode_catalogue_layered_scene
+
+    if kind == "canvas":
+        return LibraryItem.new("Two sources", StaticRgbComposition(((1, 2, 3),) * 8 + ((4, 5, 6),) * 8 + ((7, 8, 9),)))
+    if kind == "music":
+        return LibraryItem.new("Luminous", MusicProfile("H16B0", "luminous", 28))
+    code = 15996 if kind == "layered" else 22
+    scene = next(entry for entry in SCENE_ENTRIES["H16B0"] if entry.code == code)
+    if kind == "layered":
+        original = decode_catalogue_layered_scene("H16B0", scene)
+        assert original is not None
+        first, *others = original.effect.layers
+        layer = replace(first, palette=((5, 6, 7), *first.palette[1:]))
+        edited = replace(original, effect=replace(original.effect, layers=(layer, *others)))
+        return LibraryItem.new("Edited Ocean", edited)
+    return LibraryItem.new("Rainbow", BuiltinScene(CatalogueRef("H16B0", scene.scene_id, scene.effect_id)))
+
+
+@pytest.mark.parametrize("physical", ["H16B0"], indirect=True)
+@pytest.mark.parametrize("kind", ["canvas", "music", "plain", "layered"])
+@pytest.mark.parametrize("baseline", ["rgb", "split", "kelvin"])
+async def test_floor_lamp_3_live_restores_both_sources_after_cancel(physical, hass, monkeypatch, kind, baseline):
+    from custom_components.ha_govee_led_ble.effect_preview import PreviewCancellationOutcome, PreviewPhase
+    from tests.test_effect_preview import _manager, _open
+
+    coord, state = physical
+    light = GoveeBLELight(coord)
+    light.async_write_ha_state = MagicMock()
+    await light.async_turn_on(rgb_color=(21, 31, 41))
+    expected = [(21, 31, 41)] * 17
+    expected_modes = ["rgb"] * 17
+    if baseline != "rgb":
+        pole = GoveeBLESourceLight(coord, "pole")
+        pole.async_write_ha_state = MagicMock()
+        await pole.async_turn_on(color_temp_kelvin=2700)
+        expected[:8] = [table_kelvin_rgb(2700)] * 8
+        expected_modes[:8] = ["kelvin"] * 8
+    if baseline == "kelvin":
+        base = GoveeBLESourceLight(coord, "base")
+        base.async_write_ha_state = MagicMock()
+        await base.async_turn_on(color_temp_kelvin=6500)
+        expected[8:] = [table_kelvin_rgb(6500)] * 9
+        expected_modes[8:] = ["kelvin"] * 9
+    assert await coord.refresh_state(RefreshRequest(refresh_all=True))
+    assert state["colours"] == expected
+    assert state["colour_modes"] == expected_modes
+    assert coord.segment_brightness == state["relative"] == [40] * 8 + [60] * 9
+    state["packets"].clear()
+    manager, _ = await _manager(hass, monkeypatch, coord, strict_recovery=True)
+    owner, events = object(), []
+    session = _open(manager, owner, events)
+    try:
+        item = _floor_lamp_item(kind)
+        await manager.async_queue_snapshot(
+            session_id=session,
+            owner=owner,
+            config_entry_id="entry-a",
+            sequence=1,
+            updated_at="2026-12-17T00:00:00Z",
+            item=item,
+        )
+        await manager.async_wait_idle("entry-a")
+        assert events[-1].phase == PreviewPhase.CONFIRMED, events[-1]
+        if kind == "canvas":
+            assert state["colours"] == [(1, 2, 3)] * 8 + [(4, 5, 6)] * 8 + [(7, 8, 9)]
+        elif kind == "music":
+            assert coord.observed_music_status == ("luminous", 28)
+            assert state["mode_body"][:3] == [0x13, 0x51, 28]
+        elif kind == "layered":
+            assert len(state["upload"]) == 18
+            assert coord.scene_code == 15996
+        else:
+            assert coord.scene_code == 22
+        if kind != "layered":
+            assert not state["upload"]
+        outcomes = await manager.async_cancel(session_id=session, owner=owner, config_entry_id="entry-a")
+        assert outcomes[0].outcome is PreviewCancellationOutcome.RESTORED, outcomes
+        assert state["colours"] == coord.segment_colors == expected
+        assert state["colour_modes"] == expected_modes
+        assert state["relative"] == coord.segment_brightness == [40] * 8 + [60] * 9
+        assert state["brightness"] == 37 and state["on"] and state["sources"] == [True, True]
+        assert coord.color_mode is ParsedMode.COLOUR
+        assert state["scene"] is None and state["mode_body"] is None
+    finally:
+        await manager.async_shutdown()
+
+
+@pytest.mark.parametrize("physical", ["H16B0"], indirect=True)
+@pytest.mark.parametrize("fault", ["upload_ack", "missing_upload_ack", "newer_control", "disconnect"])
+async def test_floor_lamp_3_live_upload_and_recovery_ownership(physical, hass, monkeypatch, fault):
+    from custom_components.ha_govee_led_ble.effect_preview import PreviewCancellationOutcome, PreviewPhase
+    from tests.test_effect_preview import _manager, _open
+
+    coord, state = physical
+    monkeypatch.setattr(coordinator_module, "UPLOAD_ACK_TIMEOUT", 0.02)
+    backend = await EffectBackend.async_create(hass)
+    light = GoveeBLELight(coord, config_entry_id="entry-a", effect_backend=backend)
+    light.async_write_ha_state = MagicMock()
+    await light.async_turn_on(rgb_color=(21, 31, 41))
+    assert await coord.refresh_state(RefreshRequest(refresh_all=True))
+    state["packets"].clear()
+    state["fault"] = fault
+    manager, _ = await _manager(hass, monkeypatch, coord, strict_recovery=True)
+    backend.preview = manager
+    owner, events = object(), []
+    session = _open(manager, owner, events)
+    try:
+        await manager.async_queue_snapshot(
+            session_id=session,
+            owner=owner,
+            config_entry_id="entry-a",
+            sequence=1,
+            updated_at="2026-12-17T00:00:00Z",
+            item=_floor_lamp_item("layered"),
+        )
+        await manager.async_wait_idle("entry-a")
+        uploads = [packet for packet in state["packets"] if packet[0] == 0xA3]
+        assert len(uploads) == 18 and uploads == state["upload"]
+        if fault in {"upload_ack", "missing_upload_ack"}:
+            assert events[-1].phase == PreviewPhase.FAILED
+            assert state["scene"] is None
+            assert not any(packet[:3] == b"\x33\x05\x04" for packet in state["packets"])
+            assert state["colours"] == [(21, 31, 41)] * 17
+            return
+        assert events[-1].phase == PreviewPhase.CONFIRMED and coord.scene_code == 15996
+        if fault == "newer_control":
+            await light.async_turn_on(rgb_color=(40, 50, 60))
+            assert state["colours"] == [(40, 50, 60)] * 17
+        else:
+            coord._clear_client_state(coord._client)
+        state["packets"].clear()
+        outcomes = await manager.async_cancel(session_id=session, owner=owner, config_entry_id="entry-a")
+        if fault == "newer_control":
+            assert outcomes == ()
+            assert state["colours"] == [(40, 50, 60)] * 17
+        else:
+            assert outcomes[0].outcome is PreviewCancellationOutcome.FAILED
+            assert state["scene"] == [0x7C, 0x3E]
+        assert not any(packet[0] in {0x33, 0xA3} for packet in state["packets"])
+    finally:
+        await manager.async_shutdown()
+
+
+@pytest.mark.parametrize("physical", ["H16B0"], indirect=True)
+@pytest.mark.parametrize("missing", ["mixed_white", "active_scene", "partial", "missing_mode", "missing_flags"])
+async def test_floor_lamp_3_unknown_or_incomplete_baseline_cannot_start_a_live_upload(physical, virtual_clock, missing):
+    coord, state = physical
+    if missing == "mixed_white":
+        state["colours"] = [table_kelvin_rgb(2700)] * 8 + [table_kelvin_rgb(6500)] * 9
+    elif missing == "active_scene":
+        state["scene"] = [0xA5, 0x3E]
+    else:
+        light = GoveeBLELight(coord)
+        light.async_write_ha_state = MagicMock()
+        await light.async_turn_on(rgb_color=(21, 31, 41))
+        assert await coord.refresh_state(RefreshRequest(refresh_all=True))
+        state["fault"] = missing
+    state["packets"].clear()
+    repository = EffectDeploymentRepository(InMemoryVersionedDocumentStore())
+    await repository.async_load()
+    unavailable = {
+        "partial": "segment layout",
+        "missing_mode": "colour mode",
+        "missing_flags": "light source power",
+    }
+    expected_error = (
+        pytest.raises(EffectStateReadError, match=unavailable[missing])
+        if missing in unavailable
+        else pytest.raises(HomeAssistantError)
+    )
+    with expected_error as raised:
+        await EffectDeploymentEngine(repository).async_apply_saved(
+            coord,
+            _floor_lamp_item("layered"),
+            config_entry_id="entry-a",
+            updated_at="2026-12-17T00:00:00Z",
+            live=True,
+        )
+    if missing not in unavailable:
+        assert raised.value.translation_key == "recovery_not_ready"
+    assert not any(packet[0] in {0x33, 0xA3} for packet in state["packets"])
+    assert coord._pre_mode_snapshot is None
+
+
+@pytest.mark.parametrize("physical", ["H16B0"], indirect=True)
+@pytest.mark.parametrize("saved", [True, False])
+async def test_floor_lamp_3_studio_reports_unavailable_source_status_before_apply(
+    physical, hass, hass_ws_client, entity_registry, saved
+):
+    from custom_components.ha_govee_led_ble.effect_domain import effect_content_to_dict
+    from custom_components.ha_govee_led_ble.effect_websocket import WS_APPLY, WS_APPLY_SNAPSHOT
+    from tests.test_effect_websocket import _permission_entry, _setup_backend
+
+    coord, state = physical
+    backend = await _setup_backend(hass)
+    entry, _ = _permission_entry(
+        hass, entity_registry, coord, entry_id="lamp-entry", address=coord.address, entity_name="Floor lamp"
+    )
+    assert await coord.refresh_state(RefreshRequest(refresh_all=True))
+    state["fault"] = "missing_flags"
+    state["packets"].clear()
+    content = effect_content_to_dict(_floor_lamp_item("music").content)
+    client = await hass_ws_client(hass)
+    message = {"config_entry_id": entry.entry_id, "updated_at": "2026-12-17T00:00:00Z"}
+    if saved:
+        item = (await backend.application.async_create_library_item(name="Evening music", content=content)).item
+        message.update(type=WS_APPLY, item_id=str(item.id), expected_version=item.version)
+    else:
+        message.update(type=WS_APPLY_SNAPSHOT, name="Evening music", content=content)
+    await client.send_json_auto_id(message)
+    response = await client.receive_json()
+    assert not response["success"]
+    assert response["error"]["code"] == "state_unavailable"
+    assert response["error"]["message"] == "Could not read the current light source power before applying the effect"
+    assert not any(packet[0] in {0x33, 0xA3} for packet in state["packets"])
+
+
+@pytest.mark.parametrize("physical", ["H16B0"], indirect=True)
+@pytest.mark.parametrize("sensitivity", [0, 99])
+async def test_floor_lamp_3_saved_music_templates_confirm_settings_and_restore(physical, virtual_clock, sensitivity):
+    from custom_components.ha_govee_led_ble.effect_catalogue import MODEL_EFFECT_CATALOGUES
+    from custom_components.ha_govee_led_ble.effect_deployments import ObservationConfidence
+    from custom_components.ha_govee_led_ble.effect_domain import effect_content_from_dict, effect_content_to_dict
+
+    coord, state = physical
+    light = GoveeBLELight(coord)
+    light.async_write_ha_state = MagicMock()
+    await light.async_turn_on(rgb_color=(21, 31, 41))
+    assert await coord.refresh_state(RefreshRequest(refresh_all=True))
+    repository = EffectDeploymentRepository(InMemoryVersionedDocumentStore())
+    await repository.async_load()
+    engine = EffectDeploymentEngine(repository)
+    templates = MODEL_EFFECT_CATALOGUES[coord.model].templates
+    assert tuple(template.content.mode for template in templates) == coord.profile.music_modes
+    # Independent selector bytes from the two owner capture series.
+    selectors = bytes.fromhex("51 73 33 72 4f 74 83 84 85 86 87 50 89")
+    for template, code in zip(templates, selectors, strict=True):
+        state["packets"].clear()
+        content = replace(template.content, sensitivity=sensitivity)
+        item = LibraryItem.new(template.label, effect_content_from_dict(effect_content_to_dict(content)))
+        record = await engine.async_apply_saved(
+            coord,
+            item,
+            config_entry_id="entry-a",
+            updated_at="2026-12-17T00:00:00Z",
+        )
+        writes = [packet for packet in state["packets"] if packet[0] in {0x33, 0xA3}]
+        assert writes == [frame("330101"), frame(f"330513{code:02x}{sensitivity:02x}")]
+        assert record.phase is DeploymentPhase.CONFIRMED
+        assert record.verification_confidence is ObservationConfidence.SETTINGS_MATCH
+        assert coord.observed_music_status == (content.mode, sensitivity)
+        assert light.extra_state_attributes["music_mode_label"] == template.label
+        assert light.extra_state_attributes["music_mode_read_only"] is False
+        assert state["colours"] == [(21, 31, 41)] * 17
+    await light.async_turn_on(effect="off")
+    assert coord.color_mode is ParsedMode.COLOUR
+    assert coord.segment_colors == state["colours"] == [(21, 31, 41)] * 17
+    assert coord.segment_brightness == state["relative"] == [40] * 8 + [60] * 9
+    assert state["brightness"] == 37 and state["on"] and state["sources"] == [True, True]
 
 
 @pytest.mark.parametrize("physical", ["H617E"], indirect=True)

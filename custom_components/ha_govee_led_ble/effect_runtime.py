@@ -15,7 +15,7 @@ from uuid import UUID, uuid4
 
 from homeassistant.exceptions import HomeAssistantError
 
-from .const import ModelProfile, ReadDomain, get_profile
+from .const import NATIVE_ZONE_CONTROLS, ModelProfile, ReadDomain, get_profile
 from .control_arbiter import ControlIntent, async_control_intent
 from .coordinator import GoveeBLECoordinator
 from .coordinator_base import RetainedSceneBody, SceneRouteSignature, async_prepare_effect_profile
@@ -2638,6 +2638,10 @@ async def async_prepare_effect_control_state(
         )
         if readable and hasattr(coordinator, "_field_revisions")
     }
+    source_baselines = {
+        field: revisions.get(field, 0)
+        for field in (f"boolean_{name}" for name in profile.boolean_controls.intersection(NATIVE_ZONE_CONTROLS))
+    }
     refreshed = (
         await coordinator.refresh_state(
             RefreshRequest(
@@ -2649,10 +2653,14 @@ async def async_prepare_effect_control_state(
         )
         is True
     )
-    if not refreshed or any(
-        coordinator._field_revisions.get(field, 0) <= baseline for field, baseline in baselines.items()
-    ):
-        raise RuntimeError("Could not read the current power, mode and brightness before applying the effect")
+    current = getattr(coordinator, "_field_revisions", {})
+    labels = {"is_on": "power", "brightness_pct": "brightness", "color_mode": "colour mode"}
+    missing = [labels[field] for field, baseline in baselines.items() if current.get(field, 0) <= baseline]
+    if not refreshed or missing:
+        if any(current.get(field, 0) <= baseline for field, baseline in source_baselines.items()):
+            missing.append("light source power")
+        unavailable = ", ".join(missing) or "device state"
+        raise EffectStateReadError(f"Could not read the current {unavailable} before applying the effect")
     if (
         not profile.segment_colour_mode_ambiguous
         and profile.supports_segments
@@ -2661,7 +2669,7 @@ async def async_prepare_effect_control_state(
         and await coordinator.async_refresh_segments() is not True
         and not profile.configured_string_counts
     ):
-        raise RuntimeError("Could not read the current segment layout before applying the effect")
+        raise EffectStateReadError("Could not read the current segment layout before applying the effect")
     return True
 
 
