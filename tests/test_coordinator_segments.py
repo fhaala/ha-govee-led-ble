@@ -1223,3 +1223,69 @@ async def test_segment_preservation_baseline_is_first_write_boundary(
     verify.assert_awaited_once_with()
     assert coord.segment_state_source == "observed"
     assert coord.segment_colors[-1] == (9, 8, 7)
+
+
+@pytest.mark.parametrize("operation", ["paint", "brightness"])
+async def test_h16b0_interrupted_segment_confirmation(hass, monkeypatch, operation):
+    coord = GoveeBLECoordinator(hass, "11:22:33:44:55:66", "H16B0", configuration_url=None)
+    monkeypatch.setattr(coord, "_renew_foreground_lease", MagicMock())
+    commands = []
+    received_pages = []
+
+    async def subscribe():
+        client = MagicMock(
+            is_connected=True, start_notify=AsyncMock(), disconnect=AsyncMock(), write_gatt_char=AsyncMock()
+        )
+        coord._client = client
+        coord.pact_type, coord.pact_code = 1, 3
+        coord._resolve_device_profile()
+        await coord._start_notify()
+        coord._observe_pact(1, 3)
+        monkeypatch.setattr(coord, "_ensure_connected", AsyncMock(return_value=client))
+        return client, client.start_notify.await_args.args[1]
+
+    def emit(receive, page, level, rgb):
+        slots = [level, *rgb] * (1 if page == 5 else 4)
+        receive(None, bytearray(_packet(0xAA, 0xA5, [page, *slots])))
+
+    old, receive_old = await subscribe()
+
+    def write(_uuid, packet, **kwargs):
+        if packet[0] == 0x33:
+            commands.append(packet)
+        elif packet[:2] == b"\xaa\xa5":
+            page = packet[2]
+            emit(receive_old, page, 40, (255, 0, 38))
+            received_pages.append(page)
+            if page == 2:
+                old.is_connected = False
+                coord._disconnected_callback(old)
+
+    old.write_gatt_char.side_effect = write
+    with pytest.raises(RuntimeError, match="confirm segment"):
+        if operation == "paint":
+            await coord.async_paint_segments(SegmentPaintRequest([([1], (255, 0, 38))]))
+        else:
+            await coord.async_set_segment_brightness([1], 40)
+    assert len(commands) == 1
+    assert received_pages == [1, 2]
+    assert coord._client is None
+    assert not coord._segment_groups_observed
+    assert not coord._lock.locked()
+    assert not coord._control_arbiter.locked()
+
+    new, receive_new = await subscribe()
+    for page in range(1, 6):
+        emit(receive_old, page, 40, (255, 0, 38))
+    assert not coord._segment_groups_observed
+    for page in range(3, 6):
+        emit(receive_new, page, 60, (255, 249, 251))
+    assert coord.segment_state_source != "observed"
+    for page in range(1, 3):
+        emit(receive_new, page, 40, (255, 174, 84))
+    assert coord.segment_state_source == "observed"
+    assert coord.segment_colors == [(255, 174, 84)] * 8 + [(255, 249, 251)] * 9
+    assert coord.segment_brightness == [40] * 8 + [60] * 9
+    new.write_gatt_char.assert_not_awaited()
+    coord._disconnected_callback(new)
+    await hass.async_block_till_done()
