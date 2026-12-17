@@ -1,0 +1,78 @@
+# H16B0 capability matrix and completion plan
+
+This matrix separates software support from physical evidence. “Confirmed” means a documented owner or VM-proxy observation. BLE readback does not establish visible output unless the record explicitly says the owner observed it.
+
+## Comparison basis
+
+Result: MIXED
+
+The qualified lamp can already run built-in scenes, music selectors and static RGB compositions. Studio currently has no shortcut to paint one physical source. Custom uploads and exact recovery of unknown colour intent need additional evidence.
+
+This audit starts at f6ae3a78 on 2026-12-17. The [original project](https://github.com/teh-hippo/ha-govee-led-ble) comparison uses the fork's shared ancestor 7a9b07ae and the active [model profiles](../custom_components/ha_govee_led_ble/const.py), [release contract](../custom_components/ha_govee_led_ble/effect_contracts.py) and [catalogues](../custom_components/ha_govee_led_ble/effect_catalogue_registry.py). The [owner record](h16b0-development.md) covers firmware 1.00.23, Pact 1/3 and encrypted V2. VM checks qualify the advertisement and current session independently. A different or absent Pact has only scalar bootstrap, with control writes blocked. No other H16B0 revision is qualified.
+
+| Comparison profile | Reusable architecture | Product distinction |
+|---|---|---|
+| H607C Floor Lamp 2 | Two light sources, shared command, acknowledgement and setting grammar, zoned native scene route | Pole 1–8 and Base 9–13. Its physical IC counts, companion music bodies, DIY and layered scene layouts are specific to that lamp. H16B0 has Base 9–17. |
+| H60B0 Uplighter | Source-aware presentation, segment recovery, separately selected native controls | Nine logical positions plus a separately addressed bottom light. Retained colour semantics and music zones require independent evidence. |
+| H61F5 Strip Light 2 Pro | Extended static masks crossing bit 15, four slots per page | Geometry depends on IC count up to 20 positions. H16B0 has 17 fixed logical positions. |
+| H617A RGBIC strip | Shared saved, preview and deployment paths, painted, single and multi-layer DIY | Fifteen positions in five groups of three. DIY slot and activation grammar cannot be inferred from Canvas. |
+| H6199 DreamView T1 | Revision-dependent Studio projections, native music, palette DIY | Fifteen positions on the main profile. Camera and video controls have no corresponding lamp evidence. |
+
+## Whole-device evidence ledger
+
+| Capability | Current H16B0 implementation | Hardware evidence | Remaining gap / next action |
+|---|---|---|---|
+| Discovery and setup | Advertisements, Pact identity, revision-gated profile, setup readback | Proxy observed one Pact 1/3 encrypted advertisement. Isolated Core loaded modules | Recheck discovery after device/proxy reconnect and unknown revisions |
+| Power and master brightness | Native light controls and readback | Owner regression 5/5; VM proxy 100→80→100 during scene, exact readback restored | Visible result for VM test unobserved. Capture next naturally occurring brightness fault |
+| RGB and Kelvin | Native full-device and segmented codecs, 2700–6500 K | Owner regression 2700/6500 K and RGB; segment intent restored in tests | Qualify arbitrary segment subsets and RGB/Kelvin mixtures through public HA operations |
+| Pole and base | Separate power entities, shared native source grammar, source-specific segment maps | Owner regression tested independent switches and colors, both visible source areas | Physical upper/lower base rings share one enable. Test external state changes and restart reconciliation |
+| Seventeen logical segments | Five pages, segment RGB, brightness and Kelvin writers; Canvas uses common segment contract | Owner checked independent colors and 40/60% levels; proxy read all 17 and restored state | Verify Canvas edit/clear/save/apply and refresh against an independent live connection |
+| Native scenes | Catalogue contains 116 entries and scene selection/readback workflow | Owner checked Rainbow, Reading, Ocean and three further scenes; VM observed selector 16037, catalogued as Mysterious | Catalogue breadth and every scene’s restoration remain unqualified. Audit selectors against current catalogue and compile contracts |
+| Music mode selection | Thirteen admitted selectors, resident switching and sensitivity entity | Owner verified all 13 in two activation series, including 31/31 steps for the ten additional modes | Verify all templates and external changes through Studio. Keep app Custom (0x82) readback-only |
+| Music sensitivity | Native slider, bounds and fresh status readback | Owner tested values 30/70, 55, endpoints and selector retention in historical checks | Requalify non-disruptively through current HA entity; no sensitivity write needed for basic selection |
+| Music palettes | Selector writes use a zero tail. Status has opaque bytes | Captures show retained palette bytes unchanged across selected modes | Palette authorship/upload unsupported by evidence. Read-only compare other selectors and RGB/Kelvin retained banks |
+| Native DIY effects | No H16B0 effect workflow or upload declaration | No H16B0 upload acceptance recorded | Unknown support and wire grammar. Compare H617A/H6199 implementation, then collect read-only status/catalogue evidence. Ask before any new upload command |
+| Effect Studio discovery and controls | Native scenes/music contracts feed shared Studio | Shared Studio code and frontend paths exist | H16B0-specific workflows are scenes/music only. Validate visibility, Apply, authorization and native selector projection in VM |
+| Live preview, save and cancel | Shared Studio ownership/recovery framework | No H16B0 Live/DIY hardware qualification recorded | Determine which existing native workflows are offered. Do not equate selector changes with DIY Live preview |
+| Canvas and segment authoring | Shared RGB segment Canvas, 17-position profile | Readable/writable segment protocol and owner RGB/segment checks | Confirm saved composition reload, all-segment Off/clear, source partition and geometry after reload |
+| External state synchronization | Notifications/readback for power, brightness, mode, sources and pages | Repeated status readbacks and owner restart checks | Exercise state changes made in vendor app and verify entities refresh without stale optimistic values |
+| Static recovery and Effect Off | Shared recovery admission; conservative when baseline unknown | Owner reported effect-off restoration when baseline qualified; mixed retained static banks observed during music/scene | Persistent/cold recovery deliberately absent after failed experiment. Do not infer native Kelvin intent from RGB pages |
+| BLE reconnect | Shared guarded transport; reconnect reason diagnostics and incomplete-page invalidation | Simulated disconnect and late page coverage; live proxy session succeeds | No fresh reproducible radio fault captured. Record reason and page deadline on next natural incident |
+| HA entities | Primary light, Pole/Base lights and music sensitivity number | VM Core loads platforms; owner regression exercises core controls | Complete entity registry/translation and permission review against qualified profile |
+
+## Studio gaps and acceptance plan
+
+| Priority and contract | Partitions and evidence | Acceptance and proof boundary |
+|---|---|---|
+| P0. Read-only hardware qualification | Current Pact 1/3, idle proxy, one advertising target. Compare mode selectors and five pages in the VM | Match power, master, settings and all 17 records twice through encrypted reads. Stop on conflict or competing connection. No visible result inferred. |
+| P1. Source-aware Canvas | Existing source map, H607C, separate native sources, no-source and unqualified profiles | Project only complete logical partitions. Fill or clear one source in a single draft update, preserve siblings, save and reopen on mobile. Canvas continues to use ordinary static RGB. |
+| P1. Apply, Live and cancellation | Complete RGB versus mixed native Kelvin, incomplete baseline, newer foreground request | Exercise WebSocket and real coordinator against simulated notifications. Confirm masks at 8/9 and 16/17, levels, restoration ownership and absence of uploads. |
+| P1. Native scenes and music | 116 scene selectors, 13 activatable music selectors, read-only 0x82, unqualified revision | Exercise templates, saved and direct entry, sensitivity limits, mode attribution and readback. Separate upload acknowledgement from selector observation. |
+| P1. Setup and external changes | Discovery with and without fresh identity, independent sources, missing and contradictory reports | Verify public HA entity registry, available controls, source enable and relative levels, mode and sensitivity freshness across reconnect. |
+| P2. Edited scenes, palette, layered, painted DIY, single, mixed, Workshop and advanced effects | Inspect exact scene bodies. Distinguish retained authored content from raw catalogue replay. No DIY selector or physical IC geometry captured. | Implement only independently evidenced edits. A shared carrier cannot qualify another body, activation, acknowledgement or restore path. |
+| P2. Cold recovery | Existing owner observations include identical RGB records with ambiguous native semantics | Keep qualified recovery available. Refuse uncertain writes across restart. Revisit persistence only with evidence for binding and invalidation. |
+
+## Prioritized work
+
+| Priority | Work | Evidence threshold | Validation |
+|---|---|---|---|
+| P0 | Exercise H16B0 through isolated HA: discovery, entity registry, segment Canvas, scenes, music and external refresh | Existing declared/readable/writable contracts only | HA Bluetooth fixtures first; then one controlled proxy session with state snapshot and restoration |
+| P1 | Close the public workflow gaps for Canvas and Effect Studio | Shared operations already accept H16B0 capabilities | Add public-entry tests for preview admission, Apply, cancel, source segmentation and entity updates |
+| P1 | Audit scene catalogue and all 13 music selectors | Existing exact catalogue and captured selector table | Compile/status round-trip partitions, then read-only hardware mode queries |
+| P2 | Investigate persistent static recovery after a clean restart | Independent fresh state and explicit color semantics; prior attempt was inconclusive | Simulation across RGB, Kelvin and mixed layouts before any implementation; owner-approved controlled restart test only after reliable restore plan |
+| P2 | Investigate DIY and custom palette support | Vendor-visible capability and device status/catalogue evidence | Read-only first. New write formats require user approval and captured baseline |
+| P3 | Expand hardware revisions | Exact firmware/Pact evidence | Repeat only when a distinct revision is available |
+
+## Hardware experiments
+
+1. **Read-only synchronization.** Check free slots and unique fresh identity, then read power, brightness, both AA05 selectors, source flags and all five A5 pages twice. Feed validated data through the production parser. A mode change, busy proxy or inconsistent master level ends the experiment.
+2. **Static composition.** Only start from a fully known, restorable static RGB appearance with independently verified levels, flags and no unowned changes. Record the entire baseline privately. Change boundary positions using existing masks, verify all positions, then cancel and compare the entire original appearance. Do not disturb an active scene or ambiguous white bank to set up this test.
+3. **Music palette versus Custom.** Two owner-selected palettes on the same mode and sensitivity can distinguish which status bytes change. Compare power, both AA05 selectors, all A5 positions and opaque tails after the app disconnects. This does not authorise writing those tails. A real accepted upload and its acknowledgement are needed to define a writer.
+4. **Ordinary DIY.** A named saved DIY outside the music menu is needed. Compare the mode before and after selection, then after a second, distinct selection. Keep raw observations private. App Custom in the music menu already produced 0x82. Do not substitute it for DIY.
+
+## Decisions and boundaries
+
+- Do not label an untested feature unsupported. DIY upload, music palette upload and cold persistent recovery are currently unknown or unqualified.
+- Preserve the shared profile, compiler, transport, Studio permission and recovery boundaries. Add a narrow H16B0 declaration only when evidence identifies a different contract.
+- Existing hardware notes include legacy proposals and results from reverted candidates. Use the current branch and latest validated release for operations. Historical notes are evidence, not current implementation authority.
+- No unknown BLE write is included in this roadmap. A new upload or palette command requires a separate protocol record and explicit operator approval.
