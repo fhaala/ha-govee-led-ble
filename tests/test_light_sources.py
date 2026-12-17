@@ -1182,10 +1182,13 @@ def test_h16b0_source_static_masks_match_owner_geometry(key, mask):
         assert parsed is not None and parsed.segment_mask == mask
 
 
-@pytest.mark.parametrize(("key", "control", "sibling"), [
-    ("pole", "pole_enabled", "base_enabled"),
-    ("base", "base_enabled", "pole_enabled"),
-])
+@pytest.mark.parametrize(
+    ("key", "control", "sibling"),
+    [
+        ("pole", "pole_enabled", "base_enabled"),
+        ("base", "base_enabled", "pole_enabled"),
+    ],
+)
 async def test_h16b0_direct_source_wake_avoids_master_write(source_coordinator, key, control, sibling):
     coordinator = source_coordinator
     coordinator.model = "H16B0"

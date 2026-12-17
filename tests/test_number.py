@@ -78,7 +78,7 @@ async def test_selector_only_music_sensitivity_number(mock_coordinator):
 async def test_selector_only_sensitivity_write_checks_readback(hass, monkeypatch):
     from custom_components.ha_govee_led_ble import coordinator as module
     from custom_components.ha_govee_led_ble.const import device_profile
-    from custom_components.ha_govee_led_ble.coordinator_status import ParsedMode, ParsedColorModeResponse, StatusDomain
+    from custom_components.ha_govee_led_ble.coordinator_status import ParsedColorModeResponse, ParsedMode, StatusDomain
 
     c = module.GoveeBLECoordinator(hass, "11:22:33:44:55:66", "H16B0", configuration_url=None)
     c.profile = device_profile("H16B0", 1, 3)
@@ -102,8 +102,9 @@ async def test_selector_only_sensitivity_write_checks_readback(hass, monkeypatch
         # Exercise the actual notification decoder's expectation matching rather
         # than only mocking the independent observation result.
         fields = coordinator._apply_color_mode_payload(
-            ParsedColorModeResponse(mode=ParsedMode.MUSIC, music_mode="rhythm",
-                                    music_sensitivity=20, music_color_present=False)
+            ParsedColorModeResponse(
+                mode=ParsedMode.MUSIC, music_mode="rhythm", music_sensitivity=20, music_color_present=False
+            )
         )
         assert {"color_mode", "music_mode", "music_sensitivity"} <= set(fields)
         coordinator._mark_received(StatusDomain.COLOUR_MODE, *fields)
@@ -130,8 +131,8 @@ async def test_selector_only_sensitivity_write_checks_readback(hass, monkeypatch
 
 
 def test_music_sensitivity_presentation_retains_confirmed_idle_value(hass):
-    from custom_components.ha_govee_led_ble.coordinator import GoveeBLECoordinator
     from custom_components.ha_govee_led_ble.const import device_profile
+    from custom_components.ha_govee_led_ble.coordinator import GoveeBLECoordinator
     from custom_components.ha_govee_led_ble.coordinator_status import ParsedMode, StatusDomain
 
     c = GoveeBLECoordinator(hass, "11:22:33:44:55:66", "H16B0", configuration_url=None)
@@ -167,7 +168,7 @@ def test_music_sensitivity_presentation_retains_confirmed_idle_value(hass):
 async def test_h16b0_resident_music_switch_without_static_history(hass, monkeypatch):
     from custom_components.ha_govee_led_ble import coordinator as module
     from custom_components.ha_govee_led_ble.const import device_profile
-    from custom_components.ha_govee_led_ble.coordinator_status import ParsedMode, ParsedColorModeResponse, StatusDomain
+    from custom_components.ha_govee_led_ble.coordinator_status import ParsedColorModeResponse, ParsedMode, StatusDomain
 
     c = module.GoveeBLECoordinator(hass, "11:22:33:44:55:66", "H16B0", configuration_url=None)
     c.profile = device_profile("H16B0", 1, 3)
@@ -198,8 +199,9 @@ async def test_h16b0_resident_music_switch_without_static_history(hass, monkeypa
             assert packet.hex() == "3305135015000000000000000000000000000060"
             coordinator._arm_expected(packet)
             fields = coordinator._apply_color_mode_payload(
-                ParsedColorModeResponse(mode=ParsedMode.MUSIC, music_mode="torch",
-                                        music_sensitivity=21, music_color_present=False)
+                ParsedColorModeResponse(
+                    mode=ParsedMode.MUSIC, music_mode="torch", music_sensitivity=21, music_color_present=False
+                )
             )
             assert {"color_mode", "music_mode", "music_sensitivity"} <= set(fields)
             coordinator._mark_received(StatusDomain.COLOUR_MODE, *fields)

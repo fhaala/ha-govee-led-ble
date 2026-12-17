@@ -83,17 +83,14 @@ async def probe(seconds: float, gatt: bool) -> dict[str, Any]:
             {
                 "name_prefix": prefix,
                 "manufacturer_data_lengths": {
-                    f"0x{company:04x}": len(data)
-                    for company, data in advertisement.manufacturer_data.items()
+                    f"0x{company:04x}": len(data) for company, data in advertisement.manufacturer_data.items()
                 },
                 "candidate_pact_headers": [
                     advertisement_header(company, bytes(data))
                     for company, data in advertisement.manufacturer_data.items()
                 ],
                 "service_uuids": sorted(advertisement.service_uuids),
-                "service_data_lengths": {
-                    uuid: len(data) for uuid, data in advertisement.service_data.items()
-                },
+                "service_data_lengths": {uuid: len(data) for uuid, data in advertisement.service_data.items()},
             }
             for _, advertisement, prefix in matches
         ],

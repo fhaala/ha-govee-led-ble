@@ -168,9 +168,7 @@ def test_candidate_kelvin_matches_owner_capture(kelvin, wire):
     ],
 )
 def test_candidate_observed_segment_pages(wire, group, count, rgb):
-    parsed = adapter.parse_status_result(
-        bytes.fromhex(wire), "H16B0", profile=H16B0_STATIC_CANDIDATE
-    ).parsed
+    parsed = adapter.parse_status_result(bytes.fromhex(wire), "H16B0", profile=H16B0_STATIC_CANDIDATE).parsed
     assert parsed.body.group == group
     assert len(parsed.body.segments) == count
     for segment in parsed.body.segments:
@@ -180,9 +178,7 @@ def test_candidate_observed_segment_pages(wire, group, count, rgb):
 
 @pytest.mark.parametrize(("prefix", "kelvin"), [("aa0515000000", 0), ("aa0515000a8c", 2700)])
 def test_candidate_observed_static_mode(prefix, kelvin):
-    parsed = adapter.parse_status_result(
-        frame(prefix), "H16B0", profile=H16B0_STATIC_CANDIDATE
-    ).parsed
+    parsed = adapter.parse_status_result(frame(prefix), "H16B0", profile=H16B0_STATIC_CANDIDATE).parsed
     assert parsed.body.mode_body.kelvin == kelvin
 
 
@@ -202,19 +198,20 @@ def test_candidate_static_profile_denies_unqualified_operations():
 
 @pytest.mark.parametrize(("prefix", "percent"), [("aa0419", 25), ("aa0432", 50), ("aa0464", 100)])
 def test_registered_h16b0_brightness_status_contract(prefix, percent):
-    parsed = adapter.parse_status_result(
-        frame(prefix), "H16B0", profile=H16B0_STATIC_CANDIDATE
-    ).parsed
+    parsed = adapter.parse_status_result(frame(prefix), "H16B0", profile=H16B0_STATIC_CANDIDATE).parsed
     assert parsed is not None
     assert parsed.body.percent == percent
 
 
-@pytest.mark.parametrize(("control", "enabled", "wire"), [
-    ("pole_enabled", False, "3330000000000000000000000000000000000003"),
-    ("pole_enabled", True, "3330000100000000000000000000000000000002"),
-    ("base_enabled", False, "3330010000000000000000000000000000000002"),
-    ("base_enabled", True, "3330010100000000000000000000000000000003"),
-])
+@pytest.mark.parametrize(
+    ("control", "enabled", "wire"),
+    [
+        ("pole_enabled", False, "3330000000000000000000000000000000000003"),
+        ("pole_enabled", True, "3330000100000000000000000000000000000002"),
+        ("base_enabled", False, "3330010000000000000000000000000000000002"),
+        ("base_enabled", True, "3330010100000000000000000000000000000003"),
+    ],
+)
 def test_registered_h16b0_source_writes(control, enabled, wire):
     profile = H16B0_STATIC_CANDIDATE
     packet = adapter.build_boolean_control(control, enabled, "H16B0", profile=profile)
@@ -225,13 +222,16 @@ def test_registered_h16b0_source_writes(control, enabled, wire):
     adapter.require_profile_packet(query, profile)
 
 
-@pytest.mark.parametrize(("flags", "pole", "base"), [(7, True, True), (5, False, True), (3, True, False), (0, False, False)])
+@pytest.mark.parametrize(
+    ("flags", "pole", "base"), [(7, True, True), (5, False, True), (3, True, False), (0, False, False)]
+)
 def test_registered_h16b0_source_readback(flags, pole, base):
     profile = H16B0_STATIC_CANDIDATE
     result = adapter.parse_status_result(frame(f"aa070864{flags:02x}"), "H16B0", profile=profile)
     assert result.parsed is not None and result.parsed.is_device_info
     assert adapter.parse_boolean_control(result.parsed, "H16B0", profile=profile) == {
-        "pole_enabled": pole, "base_enabled": base,
+        "pole_enabled": pole,
+        "base_enabled": base,
     }
     notification = adapter.parse_zone_notification(frame(f"ee3001{flags:02x}"), profile).parsed
     assert notification is not None
@@ -249,7 +249,8 @@ def test_h16b0_sources_have_observed_geometry_and_revision_gated():
     profile = H16B0_STATIC_CANDIDATE
     assert {source.key for source in profile.light_sources} == {"pole", "base"}
     assert {source.key: source.segments for source in profile.light_sources} == {
-        "pole": tuple(range(1, 9)), "base": tuple(range(9, 18)),
+        "pole": tuple(range(1, 9)),
+        "base": tuple(range(9, 18)),
     }
     assert profile.supports_segment_brightness
     assert profile.supports_segment_color_temperature
@@ -259,11 +260,14 @@ def test_h16b0_sources_have_observed_geometry_and_revision_gated():
         adapter.require_profile_packet(frame("33300000"), unknown)
 
 
-@pytest.mark.parametrize(("code", "wire"), [
-    (22, "3305041600000000000000000000000000000024"),
-    (10, "3305040a00000000000000000000000000000038"),
-    (15996, "3305047c3e000000000000000000000000000070"),
-])
+@pytest.mark.parametrize(
+    ("code", "wire"),
+    [
+        (22, "3305041600000000000000000000000000000024"),
+        (10, "3305040a00000000000000000000000000000038"),
+        (15996, "3305047c3e000000000000000000000000000070"),
+    ],
+)
 def test_h16b0_confirmed_scene_activation(code, wire):
     profile = H16B0_STATIC_CANDIDATE
     entry = next(entry for entry in MODEL_SCENES["H16B0"].values() if entry.code == code)
@@ -319,7 +323,8 @@ def test_h16b0_native_scene_application_contract():
 
     profile = device_profile("H16B0", 1, 3)
     assert {cap.workflow for cap in release_capabilities_for_model("H16B0")} == {
-        CapabilityWorkflow.NATIVE_SCENES, CapabilityWorkflow.NATIVE_MUSIC
+        CapabilityWorkflow.NATIVE_SCENES,
+        CapabilityWorkflow.NATIVE_MUSIC,
     }
     assert require_effect_route("H16B0", CapabilityWorkflow.NATIVE_SCENES, profile=profile) == "H607C"
     assert require_effect_route("H16B0", CapabilityWorkflow.NATIVE_MUSIC, profile=profile) == "H607C"
@@ -373,11 +378,14 @@ def test_h16b0_masked_kelvin_matches_owner_capture(mask, wire):
         adapter.require_profile_packet(packet, device_profile("H16B0", 1, 1))
 
 
-@pytest.mark.parametrize(("slug", "code", "wire"), [
-    ("luminous", 0x51, "330513511c000000000000000000000000000068"),
-    ("touching", 0x73, "330513731c00000000000000000000000000004a"),
-    ("hopping", 0x33, "330513331c00000000000000000000000000000a"),
-])
+@pytest.mark.parametrize(
+    ("slug", "code", "wire"),
+    [
+        ("luminous", 0x51, "330513511c000000000000000000000000000068"),
+        ("touching", 0x73, "330513731c00000000000000000000000000004a"),
+        ("hopping", 0x33, "330513331c00000000000000000000000000000a"),
+    ],
+)
 def test_h16b0_music_selector_only_matches_owner_capture(slug, code, wire):
     from custom_components.ha_govee_led_ble.coordinator_status import ParsedMode, parse_color_mode
     from custom_components.ha_govee_led_ble.music_commands import prepare_music_profile_writes
@@ -403,30 +411,48 @@ def test_h16b0_music_rejects_unqualified_selector_and_palette():
 
     profile = device_profile("H16B0", 1, 3)
     assert profile.music_modes == (
-        "luminous", "touching", "hopping", "rhythm", "fusion", "fantasy", "stippling",
-        "splash", "spring", "bounce", "spray", "torch", "separation",
+        "luminous",
+        "touching",
+        "hopping",
+        "rhythm",
+        "fusion",
+        "fantasy",
+        "stippling",
+        "splash",
+        "spring",
+        "bounce",
+        "spray",
+        "torch",
+        "separation",
     )
-    for packet in (frame("330513821c"), frame("330513ff1c"), frame("3305135164"), frame("330513511c01"),
-                   fragment_a3(0x41, bytes.fromhex("5101ff0000"))[0]):
+    for packet in (
+        frame("330513821c"),
+        frame("330513ff1c"),
+        frame("3305135164"),
+        frame("330513511c01"),
+        fragment_a3(0x41, bytes.fromhex("5101ff0000"))[0],
+    ):
         with pytest.raises(ValueError):
             adapter.require_profile_packet(packet, profile)
     with pytest.raises(ValueError):
-        prepare_music_profile_writes("H16B0", "luminous", 28, None, False, {}, profile=profile,
-                                     palette=[(255, 0, 0)])
+        prepare_music_profile_writes("H16B0", "luminous", 28, None, False, {}, profile=profile, palette=[(255, 0, 0)])
 
 
-@pytest.mark.parametrize(("slug", "code", "wire"), [
-    ("rhythm", 0x72, "330513720b00000000000000000000000000005c"),
-    ("fusion", 0x4F, "3305134f0b000000000000000000000000000061"),
-    ("fantasy", 0x74, "330513740b00000000000000000000000000005a"),
-    ("stippling", 0x83, "330513830b0000000000000000000000000000ad"),
-    ("splash", 0x84, "330513840b0000000000000000000000000000aa"),
-    ("spring", 0x85, "330513850b0000000000000000000000000000ab"),
-    ("bounce", 0x86, "330513860b0000000000000000000000000000a8"),
-    ("spray", 0x87, "330513870b0000000000000000000000000000a9"),
-    ("torch", 0x50, "330513500b00000000000000000000000000007e"),
-    ("separation", 0x89, "330513890b0000000000000000000000000000a7"),
-])
+@pytest.mark.parametrize(
+    ("slug", "code", "wire"),
+    [
+        ("rhythm", 0x72, "330513720b00000000000000000000000000005c"),
+        ("fusion", 0x4F, "3305134f0b000000000000000000000000000061"),
+        ("fantasy", 0x74, "330513740b00000000000000000000000000005a"),
+        ("stippling", 0x83, "330513830b0000000000000000000000000000ad"),
+        ("splash", 0x84, "330513840b0000000000000000000000000000aa"),
+        ("spring", 0x85, "330513850b0000000000000000000000000000ab"),
+        ("bounce", 0x86, "330513860b0000000000000000000000000000a8"),
+        ("spray", 0x87, "330513870b0000000000000000000000000000a9"),
+        ("torch", 0x50, "330513500b00000000000000000000000000007e"),
+        ("separation", 0x89, "330513890b0000000000000000000000000000a7"),
+    ],
+)
 def test_h16b0_extended_music_selector_matches_owner_capture(slug, code, wire):
     from custom_components.ha_govee_led_ble.coordinator_status import ParsedMode, parse_color_mode
     from custom_components.ha_govee_led_ble.music_commands import prepare_music_profile_writes
@@ -440,9 +466,7 @@ def test_h16b0_extended_music_selector_matches_owner_capture(slug, code, wire):
     assert not music_mode_has_parameter_write("H16B0", code, profile=profile)
     adapter.require_profile_packet(packets[-1], profile)
     for tail in ("08015dff110000", "07000000ff0000", "0000ff00000000", "0700ff00000000"):
-        result = adapter.parse_status_result(
-            frame(f"aa0513{code:02x}0b{tail}"), "H16B0", profile=profile
-        )
+        result = adapter.parse_status_result(frame(f"aa0513{code:02x}0b{tail}"), "H16B0", profile=profile)
         parsed = parse_color_mode(result.parsed, "H16B0", profile=profile)
         assert parsed.mode is ParsedMode.MUSIC
         assert parsed.music_mode == slug and parsed.music_sensitivity == 11

@@ -3102,11 +3102,14 @@ def test_segment_colors_attribute_present(light, mock_coordinator):
     }
 
 
-@pytest.mark.parametrize(("mode", "fresh", "expected"), [
-    (ParsedMode.MUSIC, True, 28),
-    (ParsedMode.MUSIC, False, None),
-    (ParsedMode.COLOUR, True, None),
-])
+@pytest.mark.parametrize(
+    ("mode", "fresh", "expected"),
+    [
+        (ParsedMode.MUSIC, True, 28),
+        (ParsedMode.MUSIC, False, None),
+        (ParsedMode.COLOUR, True, None),
+    ],
+)
 def test_h16b0_music_sensitivity_attribute(mock_coordinator, monkeypatch, mode, fresh, expected):
     mock_coordinator.profile = device_profile("H16B0", 1, 3)
     mock_coordinator.color_mode = mode

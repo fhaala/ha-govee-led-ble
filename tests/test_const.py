@@ -1315,7 +1315,10 @@ def test_h16b0_fork_local_confirmation_and_pact_admission():
     profile = MODEL_PROFILES["H16B0"]
     assert profile.support_quality is SupportQuality.EXPERIMENTAL
     assert profile.confirmation_issue is None
-    assert profile.confirmation_url == "https://github.com/fhaala/ha-govee-led-ble/blob/feature/h16b0-support/docs/h16b0-development.md"
+    assert (
+        profile.confirmation_url
+        == "https://github.com/fhaala/ha-govee-led-ble/blob/feature/h16b0-support/docs/h16b0-development.md"
+    )
     assert device_profile("H16B0", 1, 3) == profile
     for pact in ((None, None), (1, 1), (2, 1)):
         unqualified = device_profile("H16B0", *pact)

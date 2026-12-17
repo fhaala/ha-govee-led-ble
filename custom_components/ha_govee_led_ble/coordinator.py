@@ -2150,9 +2150,7 @@ class GoveeBLECoordinator(
                 and {"music_mode", "music_sensitivity"} <= set(fields)
                 and self.profile.music_sensitivity_min <= self.music_sensitivity <= self.profile.music_sensitivity_max
             ):
-                self._observed_music_sensitivity = (
-                    self._profile_generation, self.music_mode, self.music_sensitivity
-                )
+                self._observed_music_sensitivity = (self._profile_generation, self.music_mode, self.music_sensitivity)
             elif self.color_mode is not ParsedMode.MUSIC or (
                 self._observed_music_sensitivity is not None
                 and self._observed_music_sensitivity[:2] != (self._profile_generation, self.music_mode)
@@ -3957,11 +3955,14 @@ class GoveeBLECoordinator(
             # Do not publish an optimistic sensitivity: wait for actual notification.
             try:
                 await async_send_guarded_command(
-                    self, packet, prepared_profile=profile, write_guard=guard,
+                    self,
+                    packet,
+                    prepared_profile=profile,
+                    write_guard=guard,
                 )
                 if await self.async_observe_effect(expected) is not True:
                     raise ValueError("Device did not confirm music sensitivity")
-            except (BleakError, ValueError, TimeoutError, asyncio.CancelledError):
+            except BleakError, ValueError, TimeoutError, asyncio.CancelledError:
                 self._observed_music_sensitivity = None
                 self._unconfirmed_state_fields.add("music_sensitivity")
                 self.async_set_updated_data(self.data or {})
@@ -4031,7 +4032,11 @@ class GoveeBLECoordinator(
             assert sensitivity is not None
             packet = build_music_mode(
                 music_code_for(self.model, slug, profile=profile),
-                sensitivity, None, False, self.model, profile=profile,
+                sensitivity,
+                None,
+                False,
+                self.model,
+                profile=profile,
             )
             expected = {**current, "music_mode": slug, "music_sensitivity": sensitivity}
             try:
@@ -4043,7 +4048,7 @@ class GoveeBLECoordinator(
                     await async_send_guarded_command(self, packet, prepared_profile=profile, write_guard=guard)
                 if await self.async_observe_effect(expected) is not True:
                     raise ValueError("Device did not confirm resident music switch")
-            except (BleakError, ValueError, TimeoutError, asyncio.CancelledError):
+            except BleakError, ValueError, TimeoutError, asyncio.CancelledError:
                 self._observed_music_sensitivity = None
                 self._unconfirmed_state_fields.update(("color_mode", "music_mode", "music_sensitivity"))
                 self.async_set_updated_data(self.data or {})

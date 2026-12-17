@@ -2,7 +2,8 @@
 
 Requires Python 3.11+, bleak, cryptography, kaitaistruct 0.11, and the
 repository's generated govee_encryption module. See the accompanying chat
-instructions for single-schema generation on macOS. Default mode is read-only. --controls explicitly enables a temporary power
+instructions for single-schema generation on macOS. Default mode is read-only.
+--controls explicitly enables a temporary power
 and brightness test with best-effort restoration. No raw device identities,
 session keys or opaque response tails are printed.
 """
@@ -20,7 +21,6 @@ from pathlib import Path
 from typing import Any
 
 from bleak import BleakClient, BleakScanner
-
 from probe_h16b0 import advertisement_header, name_prefix
 
 _RUNTIME = Path(__file__).resolve().parents[2] / "custom_components" / "ha_govee_led_ble"
@@ -72,19 +72,13 @@ async def investigate(
         report["result"] = "requires_exactly_one_H16B0"
         return
     device, advertisement = matches[0]
-    headers = [
-        advertisement_header(company, bytes(data))
-        for company, data in advertisement.manufacturer_data.items()
-    ]
+    headers = [advertisement_header(company, bytes(data)) for company, data in advertisement.manufacturer_data.items()]
     pacts = {
         (header["pact_type"], header["pact_code"])
         for header in headers
         if header.get("recognized_shared_header") and header.get("broadcast_version")
     }
-    encrypted = any(
-        header.get("recognized_shared_header") and header.get("encryption_flag")
-        for header in headers
-    )
+    encrypted = any(header.get("recognized_shared_header") and header.get("encryption_flag") for header in headers)
     if pacts != {(1, 3)} or not encrypted:
         report["result"] = "unexpected_advertisement_no_writes"
         return
@@ -171,7 +165,26 @@ async def investigate(
 
             initial_power = await read(1, "initial_power")
             initial_brightness = await read(4, "initial_brightness")
-            if any((inspect_mode, inspect_segments, inspect_sources, test_sources, test_rgb, test_kelvin, test_scenes, map_sources, test_last_source, test_zone_values, test_music_selector, test_music_modes, test_music_activation, test_more_music_modes, test_master_brightness, test_retained_music_switch)):
+            if any(
+                (
+                    inspect_mode,
+                    inspect_segments,
+                    inspect_sources,
+                    test_sources,
+                    test_rgb,
+                    test_kelvin,
+                    test_scenes,
+                    map_sources,
+                    test_last_source,
+                    test_zone_values,
+                    test_music_selector,
+                    test_music_modes,
+                    test_music_activation,
+                    test_more_music_modes,
+                    test_master_brightness,
+                    test_retained_music_switch,
+                )
+            ):
                 report["stage"] = "mode_inspection"
                 report["mode_queries"] = []
                 # Candidate status selectors from status_query.ksy. This is
@@ -246,7 +259,11 @@ async def investigate(
                     entry["power"] = await read(1, "music_power")
                     entry["brightness"] = await read(4, "music_brightness")
                     entry["verified"] = (
-                        (reply == expected if exact else reply is not None and reply[:5] == bytes((0xAA, 0x05, 0x13, code, value)))
+                        (
+                            reply == expected
+                            if exact
+                            else reply is not None and reply[:5] == bytes((0xAA, 0x05, 0x13, code, value))
+                        )
                         and entry["power"] == initial_power
                         and entry["brightness"] == initial_brightness
                     )
@@ -264,7 +281,8 @@ async def investigate(
                     entry["power"] = await read(1, "static_power")
                     entry["brightness"] = await read(4, "static_brightness")
                     entry["verified"] = (
-                        reply is not None and reply[:6] == bytes.fromhex("aa0515000000")
+                        reply is not None
+                        and reply[:6] == bytes.fromhex("aa0515000000")
                         and entry["power"] == initial_power
                         and entry["brightness"] == initial_brightness
                     )
@@ -291,7 +309,9 @@ async def investigate(
                             if not await set_static_blue():
                                 report["result"] = "static_mode_readback_mismatch"
                                 break
-                            print(f"Musikmodus {name} testen, optische Reaktion beobachten.", file=sys.stderr, flush=True)
+                            print(
+                                f"Musikmodus {name} testen, optische Reaktion beobachten.", file=sys.stderr, flush=True
+                            )
                             if not await set_music(sensitivity, code, exact=False):
                                 report["result"] = "extended_music_activation_readback_mismatch"
                                 break
@@ -319,7 +339,9 @@ async def investigate(
                     elif test_music_modes:
                         report["stage"] = "music_mode_switch_test"
                         for name, code in (("Touching", 0x73), ("Hopping", 0x33)):
-                            print(f"Musikmodus {name} testen, optische Reaktion beobachten.", file=sys.stderr, flush=True)
+                            print(
+                                f"Musikmodus {name} testen, optische Reaktion beobachten.", file=sys.stderr, flush=True
+                            )
                             if not await set_music(sensitivity, code, exact=False):
                                 report["result"] = "music_mode_switch_readback_mismatch"
                                 break
@@ -331,7 +353,8 @@ async def investigate(
                     else:
                         target = 60 if sensitivity != 60 else 28
                         report["result"] = (
-                            "music_sensitivity_selector_verified" if await set_music(target)
+                            "music_sensitivity_selector_verified"
+                            if await set_music(target)
                             else "music_selector_readback_mismatch"
                         )
                 finally:
@@ -370,8 +393,7 @@ async def investigate(
                                     continue
                                 entry["reply"] = reply.hex()
                                 entry["candidate_slots"] = [
-                                    {"brightness": reply[i], "rgb": list(reply[i + 1:i + 4])}
-                                    for i in range(3, 19, 4)
+                                    {"brightness": reply[i], "rgb": list(reply[i + 1 : i + 4])} for i in range(3, 19, 4)
                                 ]
                                 break
                     except TimeoutError:
@@ -420,7 +442,15 @@ async def investigate(
                     info["result"] = "no_matching_reply"
                 return info
 
-            if inspect_sources or test_sources or test_scenes or map_sources or test_last_source or test_zone_values or test_master_brightness:
+            if (
+                inspect_sources
+                or test_sources
+                or test_scenes
+                or map_sources
+                or test_last_source
+                or test_zone_values
+                or test_master_brightness
+            ):
                 report["candidate_device_info"] = await read_device_info()
 
             if test_retained_music_switch:
@@ -433,8 +463,7 @@ async def investigate(
 
                 def signature(pages: list[dict[str, Any]]) -> list[str] | None:
                     if len(pages) != 5 or any(
-                        p.get("group") != i or not p.get("checksum_valid")
-                        or not p.get("reply")
+                        p.get("group") != i or not p.get("checksum_valid") or not p.get("reply")
                         for i, p in enumerate(pages, 1)
                     ):
                         return None
@@ -477,11 +506,7 @@ async def investigate(
                         async with asyncio.timeout(5):
                             while True:
                                 reply = await received.get()
-                                if (
-                                    len(reply) == 20
-                                    and transport.xor_checksum(reply) == 0
-                                    and reply[:2] == b"\xaa\x05"
-                                ):
+                                if len(reply) == 20 and transport.xor_checksum(reply) == 0 and reply[:2] == b"\xaa\x05":
                                     return reply[:19].hex()
                     except TimeoutError:
                         return None
@@ -493,7 +518,9 @@ async def investigate(
                     report["music_operations"].append(entry)
                     print(
                         "Fackel" if code == 0x50 else "Leuchtend",
-                        "– sichtbare Reaktion beobachten.", file=sys.stderr, flush=True,
+                        "– sichtbare Reaktion beobachten.",
+                        file=sys.stderr,
+                        flush=True,
                     )
                     await client.write_gatt_char(write_char, session.encode(packet), response=False)
                     await asyncio.sleep(6)
@@ -520,7 +547,8 @@ async def investigate(
 
                 try:
                     report["result"] = (
-                        "retained_music_switch_verified" if await select_music(0x50)
+                        "retained_music_switch_verified"
+                        if await select_music(0x50)
                         else "retained_music_switch_mismatch"
                     )
                 finally:
@@ -542,8 +570,7 @@ async def investigate(
 
                 def segment_signature(pages: list[dict[str, Any]]) -> list[dict[str, Any]] | None:
                     if len(pages) != 5 or any(
-                        p.get("group") != i or not p.get("checksum_valid")
-                        or len(p.get("candidate_slots", [])) != 4
+                        p.get("group") != i or not p.get("checksum_valid") or len(p.get("candidate_slots", [])) != 4
                         for i, p in enumerate(pages, 1)
                     ):
                         return None
@@ -602,8 +629,7 @@ async def investigate(
                 try:
                     other = 80 if initial_brightness == 20 else 20
                     report["result"] = (
-                        "master_readback_verified" if await set_master(other)
-                        else "master_readback_mismatch"
+                        "master_readback_verified" if await set_master(other) else "master_readback_mismatch"
                     )
                 finally:
                     report["restored"] = False
@@ -621,7 +647,9 @@ async def investigate(
                     initial_power != 1
                     or initial_brightness != 100
                     or report["candidate_device_info"].get("reply_prefix") != "aa07086407"
-                    or not all(item.get("mode_reply_prefix", "").startswith("aa0515000000") for item in report["mode_queries"])
+                    or not all(
+                        item.get("mode_reply_prefix", "").startswith("aa0515000000") for item in report["mode_queries"]
+                    )
                 ):
                     report["result"] = "requires_both_sources_on_rgb_at_100_percent_no_writes"
                     return
@@ -631,12 +659,20 @@ async def investigate(
                     body = bytes((0x33, 0x30, zone, enabled)) + bytes(15)
                     packet = body + bytes((transport.xor_checksum(body),))
                     entry: dict[str, Any] = {
-                        "zone_selector": zone, "enabled": enabled,
-                        "expected_flags": expected, "request": packet.hex(), "notifications": [],
+                        "zone_selector": zone,
+                        "enabled": enabled,
+                        "expected_flags": expected,
+                        "request": packet.hex(),
+                        "notifications": [],
                     }
                     report["source_tests"].append(entry)
                     if test_last_source:
-                        print(f"{'Saeule' if zone == 0 else 'Sockel'} {'AN' if enabled else 'AUS'}: Saeule, oberen und unteren Ring beobachten.", file=sys.stderr, flush=True)
+                        print(
+                            f"{'Saeule' if zone == 0 else 'Sockel'} {'AN' if enabled else 'AUS'}:"
+                            " Saeule, oberen und unteren Ring beobachten.",
+                            file=sys.stderr,
+                            flush=True,
+                        )
                     await client.write_gatt_char(write_char, session.encode(packet), response=False)
                     await asyncio.sleep(5 if test_last_source else 3)
                     while not received.empty():
@@ -657,7 +693,9 @@ async def investigate(
 
                 attempted: set[int] = set()
                 try:
-                    sequence = ((0, 0, 5), (1, 0, None)) if test_last_source else ((0, 0, 5), (0, 1, 7), (1, 0, 3), (1, 1, 7))
+                    sequence = (
+                        ((0, 0, 5), (1, 0, None)) if test_last_source else ((0, 0, 5), (0, 1, 7), (1, 0, 3), (1, 1, 7))
+                    )
                     for zone, enabled, expected in sequence:
                         attempted.add(zone)
                         if not await toggle(zone, enabled, expected):
@@ -674,18 +712,23 @@ async def investigate(
                             ):
                                 report["direct_wake_tests"] = []
                                 for zone, expected in ((0, 3), (1, 5)):
-                                    print("Direkt aus AUS einschalten, ohne Hauptschalter.", file=sys.stderr, flush=True)
+                                    print(
+                                        "Direkt aus AUS einschalten, ohne Hauptschalter.", file=sys.stderr, flush=True
+                                    )
                                     before = len(report["source_tests"])
                                     await toggle(zone, 1, expected)
                                     observed_power = await read(1, "after_direct_source_on")
                                     observed_flags = await read_device_info()
-                                    report["direct_wake_tests"].append({
-                                        "zone": zone,
-                                        "power": observed_power,
-                                        "flags": observed_flags,
-                                        "only_requested_source": observed_power == 1 and observed_flags.get("reply_prefix") == f"aa070864{expected:02x}",
-                                        "toggle": report["source_tests"][before],
-                                    })
+                                    report["direct_wake_tests"].append(
+                                        {
+                                            "zone": zone,
+                                            "power": observed_power,
+                                            "flags": observed_flags,
+                                            "only_requested_source": observed_power == 1
+                                            and observed_flags.get("reply_prefix") == f"aa070864{expected:02x}",
+                                            "toggle": report["source_tests"][before],
+                                        }
+                                    )
                                     if not report["direct_wake_tests"][-1]["only_requested_source"]:
                                         break
                                     if not await toggle(zone, 0, 0):
@@ -716,7 +759,15 @@ async def investigate(
                     report["rejected_frames"] = session.rejected_frames
                 return
 
-            if inspect_segments or inspect_sources or test_rgb or test_kelvin or test_scenes or map_sources or test_zone_values:
+            if (
+                inspect_segments
+                or inspect_sources
+                or test_rgb
+                or test_kelvin
+                or test_scenes
+                or map_sources
+                or test_zone_values
+            ):
                 report["stage"] = "segment_inspection"
                 report["segment_queries"] = await read_segments()
 
@@ -733,9 +784,7 @@ async def investigate(
                     for page in pages:
                         if not page.get("checksum_valid") or "candidate_slots" not in page:
                             return None
-                        records.extend(
-                            (slot["brightness"], *slot["rgb"]) for slot in page["candidate_slots"]
-                        )
+                        records.extend((slot["brightness"], *slot["rgb"]) for slot in page["candidate_slots"])
                     if len(records) != 20 or records[17:] != [(0, 0, 0, 0)] * 3:
                         return None
                     return records[:17]
@@ -744,32 +793,28 @@ async def investigate(
                 if (
                     initial_power != 1
                     or initial_brightness != 100
-                    or not all(
-                        item.get("mode_reply_prefix", "").startswith("aa0515000000")
-                        for item in modes
-                    )
+                    or not all(item.get("mode_reply_prefix", "").startswith("aa0515000000") for item in modes)
                     or slots(report["segment_queries"]) != [blue] * 17
                 ):
                     report["result"] = "requires_uniform_blue_rgb_at_100_percent_no_colour_writes"
                     return
 
-                if (test_scenes or map_sources or test_zone_values) and report["candidate_device_info"].get("reply_prefix") != "aa07086407":
+                if (test_scenes or map_sources or test_zone_values) and report["candidate_device_info"].get(
+                    "reply_prefix"
+                ) != "aa07086407":
                     report["result"] = "requires_both_sources_on_no_scene_writes"
                     return
 
                 report["rgb_tests"] = []
                 report["kelvin_tests"] = []
 
-                async def paint(mask: int, rgb: tuple[int, int, int], label: str, expected: list[tuple[int, ...]]) -> bool:
+                async def paint(
+                    mask: int, rgb: tuple[int, int, int], label: str, expected: list[tuple[int, ...]]
+                ) -> bool:
                     # Candidate common 33 05 15 01 layout. For bit 16, the
                     # third mask octet is nonzero; three- and four-byte
                     # masks with zero padding are indistinguishable here.
-                    payload = (
-                        bytes((0x33, 0x05, 0x15, 0x01, *rgb))
-                        + bytes(5)
-                        + mask.to_bytes(3, "little")
-                        + bytes(4)
-                    )
+                    payload = bytes((0x33, 0x05, 0x15, 0x01, *rgb)) + bytes(5) + mask.to_bytes(3, "little") + bytes(4)
                     packet = payload + bytes((transport.xor_checksum(payload),))
                     test: dict[str, Any] = {"operation": label, "mask": hex(mask), "request": packet.hex()}
                     report["rgb_tests"].append(test)
@@ -866,7 +911,9 @@ async def investigate(
                     catalogue = json.loads((_RUNTIME / "scene_catalogues" / "H16B0.json").read_text())
                     if catalogue.get("sku") != "H16B0":
                         raise ValueError("Unexpected catalogue SKU")
-                    ocean = next(item for item in catalogue["effects"] if item["code"] == 15996 and item["name"] == "Ocean")
+                    ocean = next(
+                        item for item in catalogue["effects"] if item["code"] == 15996 and item["name"] == "Ocean"
+                    )
                     if (ocean["scene_type"], ocean["command_version"]) != (6, 6):
                         raise ValueError("Unexpected Ocean catalogue route")
                     payload = base64.b64decode(ocean["param"], validate=True)
@@ -904,14 +951,24 @@ async def investigate(
                     mask = sum(1 << (i - 1) for i in indices)
                     label = f"{indices[0]}-{indices[-1]}"
                     print(f"Beobachte jetzt Segmente {label}: Wo erscheint ROT?", file=sys.stderr, flush=True)
-                    if not await paint(mask, (255, 0, 0), f"map_{indices[0]}_{indices[-1]}", [red if i in indices else blue for i in range(1, 18)]):
+                    if not await paint(
+                        mask,
+                        (255, 0, 0),
+                        f"map_{indices[0]}_{indices[-1]}",
+                        [red if i in indices else blue for i in range(1, 18)],
+                    ):
                         return False
                     await asyncio.sleep(3)
                     # Restore before waiting for human input. A disconnect
                     # during the prompt should not leave a mixed palette.
                     if not await paint(mask, (0, 0, 255), f"restore_{indices[0]}_{indices[-1]}", [blue] * 17):
                         return False
-                    print(f"Segmente {label}, vorher ROT: [s] nur Saeule, [o] nur oberer Ring, [u] nur unterer Ring, [m] mehrere Bereiche, [a] Abbruch/unklar", file=sys.stderr, flush=True)
+                    print(
+                        f"Segmente {label}, vorher ROT: [s] nur Saeule, [o] nur oberer Ring,"
+                        " [u] nur unterer Ring, [m] mehrere Bereiche, [a] Abbruch/unklar",
+                        file=sys.stderr,
+                        flush=True,
+                    )
                     while True:
                         pending = asyncio.create_task(asyncio.to_thread(input))
                         while not pending.done():
@@ -924,15 +981,17 @@ async def investigate(
                             if client.is_connected and session.active:
                                 try:
                                     await read(1, "mapping_keepalive")
-                                except Exception:
-                                    pass
+                                except Exception as exc:
+                                    report["mapping_keepalive_error"] = type(exc).__name__
                         answer = pending.result().strip().lower()
                         if answer in {"s", "o", "u", "m", "a"}:
                             break
                         print("Bitte s, o, u, m oder a eingeben.", file=sys.stderr, flush=True)
                     report["mapping_observations"].append({"segments": indices, "observed": answer})
                     if answer in {"s", "o", "u"}:
-                        report["physical_mapping"][{"s": "column", "o": "upper_ring", "u": "lower_ring"}[answer]].extend(indices)
+                        report["physical_mapping"][
+                            {"s": "column", "o": "upper_ring", "u": "lower_ring"}[answer]
+                        ].extend(indices)
                         return client.is_connected and session.active
                     if answer == "a" or len(indices) == 1 or not client.is_connected or not session.active:
                         return False
@@ -966,30 +1025,46 @@ async def investigate(
                     report["zone_value_results"] = {}
                     for name, indices in (("pole", range(1, 9)), ("base", range(9, 18))):
                         mask = sum(1 << (i - 1) for i in indices)
-                        def level_body(value: int) -> bytes:
+
+                        def level_body(value: int, mask: int = mask) -> bytes:
                             return bytes((0x33, 0x05, 0x15, 0x02, value)) + mask.to_bytes(3, "little") + bytes(11)
+
                         changed = False
                         restored = False
                         try:
-                            print(f"Helligkeit: {name} 40%, anderer Bereich 100%. Beobachten.", file=sys.stderr, flush=True)
-                            changed = await zone_values_write(name + "_brightness_40", level_body(40), [
-                                (40, 0, 0, 255) if i in indices else blue for i in range(1, 18)
-                            ])
+                            print(
+                                f"Helligkeit: {name} 40%, anderer Bereich 100%. Beobachten.",
+                                file=sys.stderr,
+                                flush=True,
+                            )
+                            changed = await zone_values_write(
+                                name + "_brightness_40",
+                                level_body(40),
+                                [(40, 0, 0, 255) if i in indices else blue for i in range(1, 18)],
+                            )
                         finally:
                             if client.is_connected and session.active:
-                                restored = await zone_values_write(name + "_brightness_restore", level_body(100), [blue] * 17)
+                                restored = await zone_values_write(
+                                    name + "_brightness_restore", level_body(100), [blue] * 17
+                                )
                         report["zone_value_results"][name + "_brightness"] = {"verified": changed, "restored": restored}
                         if not restored:
                             report["result"] = "zone_values_stopped_brightness_restoration_unconfirmed"
                             return
                         warm = bytes.fromhex("33051501ffffff0a8cffae54") + mask.to_bytes(3, "little") + bytes(4)
-                        print(f"Weisslicht: {name} warmweiss, anderer Bereich blau. Beobachten.", file=sys.stderr, flush=True)
+                        print(
+                            f"Weisslicht: {name} warmweiss, anderer Bereich blau. Beobachten.",
+                            file=sys.stderr,
+                            flush=True,
+                        )
                         changed = False
                         restored = False
                         try:
-                            changed = await zone_values_write(name + "_kelvin_2700", warm, [
-                                (100, 255, 174, 84) if i in indices else blue for i in range(1, 18)
-                            ])
+                            changed = await zone_values_write(
+                                name + "_kelvin_2700",
+                                warm,
+                                [(100, 255, 174, 84) if i in indices else blue for i in range(1, 18)],
+                            )
                             report["zone_value_tests"][-1]["reported_kelvin"] = await read_kelvin()
                         finally:
                             if client.is_connected and session.active:
@@ -1015,7 +1090,12 @@ async def investigate(
                             and await map_group(list(range(13, 18)))
                         )
                         mapping = report["physical_mapping"]
-                        if mapped and all(mapping.values()) and sorted(mapping["column"] + mapping["upper_ring"] + mapping["lower_ring"]) == list(range(1, 18)):
+                        if (
+                            mapped
+                            and all(mapping.values())
+                            and sorted(mapping["column"] + mapping["upper_ring"] + mapping["lower_ring"])
+                            == list(range(1, 18))
+                        ):
                             report["result"] = "physical_mapping_observed_by_owner"
                         else:
                             report["result"] = "physical_mapping_incomplete"
@@ -1129,23 +1209,63 @@ async def investigate(
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     options = parser.add_mutually_exclusive_group()
-    options.add_argument("--controls", action="store_true", help="Temporarily change power and brightness, then restore")
+    options.add_argument(
+        "--controls", action="store_true", help="Temporarily change power and brightness, then restore"
+    )
     options.add_argument("--inspect-mode", action="store_true", help="Read two candidate colour-mode status selectors")
     options.add_argument("--inspect-segments", action="store_true", help="Inspect candidate mode and segment pages")
-    options.add_argument("--inspect-sources", action="store_true", help="Read candidate AA42 source state, mode and segment pages")
-    options.add_argument("--test-sources", action="store_true", help="Opt-in candidate pole/base toggle test; restore both on")
-    options.add_argument("--test-rgb", action="store_true", help="Test candidate segment 17 and whole RGB, restore blue")
+    options.add_argument(
+        "--inspect-sources", action="store_true", help="Read candidate AA42 source state, mode and segment pages"
+    )
+    options.add_argument(
+        "--test-sources", action="store_true", help="Opt-in candidate pole/base toggle test; restore both on"
+    )
+    options.add_argument(
+        "--test-rgb", action="store_true", help="Test candidate segment 17 and whole RGB, restore blue"
+    )
     options.add_argument("--test-kelvin", action="store_true", help="Test 2700 and 6500 K, then restore uniform blue")
-    options.add_argument("--test-scenes", action="store_true", help="Opt-in Rainbow/Reading and Ocean candidate upload; restore blue")
-    options.add_argument("--map-sources", action="store_true", help="Interactive physical segment mapping; restore blue")
-    options.add_argument("--test-last-source", action="store_true", help="Opt-in last-source-off transition with master/zone restoration")
-    options.add_argument("--test-zone-values", action="store_true", help="Probe mapped pole/base brightness and Kelvin; restore blue")
-    options.add_argument("--test-music-selector", action="store_true", help="Opt-in Luminous sensitivity-only probe, no palette upload; restore sensitivity")
-    options.add_argument("--test-music-modes", action="store_true", help="Opt-in selector-only Touching/Hopping switches from Luminous, restore original selector")
-    options.add_argument("--test-music-activation", action="store_true", help="Opt-in static-blue to observed music selectors, restore Luminous")
-    options.add_argument("--test-more-music-modes", action="store_true", help="Opt-in static-blue activation of ten observed H16B0 music modes; restore Luminous")
-    options.add_argument("--test-master-brightness", action="store_true", help="Opt-in master-only brightness test of confirmed mixed static baseline; restore original master")
-    options.add_argument("--test-retained-music-switch", action="store_true", help="Opt-in Luminous to Torch and back with exact mixed Kelvin-derived baseline; no static writes")
+    options.add_argument(
+        "--test-scenes", action="store_true", help="Opt-in Rainbow/Reading and Ocean candidate upload; restore blue"
+    )
+    options.add_argument(
+        "--map-sources", action="store_true", help="Interactive physical segment mapping; restore blue"
+    )
+    options.add_argument(
+        "--test-last-source", action="store_true", help="Opt-in last-source-off transition with master/zone restoration"
+    )
+    options.add_argument(
+        "--test-zone-values", action="store_true", help="Probe mapped pole/base brightness and Kelvin; restore blue"
+    )
+    options.add_argument(
+        "--test-music-selector",
+        action="store_true",
+        help="Opt-in Luminous sensitivity-only probe, no palette upload; restore sensitivity",
+    )
+    options.add_argument(
+        "--test-music-modes",
+        action="store_true",
+        help="Opt-in selector-only Touching/Hopping switches from Luminous, restore original selector",
+    )
+    options.add_argument(
+        "--test-music-activation",
+        action="store_true",
+        help="Opt-in static-blue to observed music selectors, restore Luminous",
+    )
+    options.add_argument(
+        "--test-more-music-modes",
+        action="store_true",
+        help="Opt-in static-blue activation of ten observed H16B0 music modes; restore Luminous",
+    )
+    options.add_argument(
+        "--test-master-brightness",
+        action="store_true",
+        help="Opt-in master-only brightness test of confirmed mixed static baseline; restore original master",
+    )
+    options.add_argument(
+        "--test-retained-music-switch",
+        action="store_true",
+        help="Opt-in Luminous to Torch and back with exact mixed Kelvin-derived baseline; no static writes",
+    )
     args = parser.parse_args()
     report: dict[str, Any] = {"sku": "H16B0", "control_test": args.controls}
     try:
