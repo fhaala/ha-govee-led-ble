@@ -3,13 +3,48 @@
 Baseline 1538ea63. Keep all runs local. Critical decisions go to the
 operator in the active Codex chat. Never include identifiers or raw payloads.
 
-| Priority | Contract and partitions | Acceptance evidence | Blocker at intake |
+## Resume here
+
+Use the original checkout on `feature/h16b0-support`. Check `git status -sb`
+and `git log -5 --oneline` before continuing. All work stays in the VM.
+No production Home Assistant, Mac access, push, external CI or release.
+Keep private proxy credentials, addresses and snapshots out of Git and logs.
+
+| Priority | Contract | Evidence | Status |
 | --- | --- | --- | --- |
-| P0 | Locked Python and Node builds, generated assets, isolated Core | Bootstrap, build, local startup and shutdown without hardware | Missing tools and browser libraries |
-| P1 | Fork checks and diagnostic failures | Ruff, explicit failure status with sanitised output, simulated success and failure | 46 lint findings and session CLI exits successfully on exceptions |
-| P1 | Shared runtime, frontend and H16B0 regression | make check including independent regeneration, coverage and mobile WebKit | Pending |
-| P2 | Intermittent master brightness and incomplete segment confirmation | Reproduce with simulated transport before changing ownership or retries | No deterministic reproduction yet |
-| Deferred | Persistent recovery and custom authoring | Separate scope and evidence required | See [owner record](h16b0-development.md) |
+| P0 | Locked tools, generated assets and isolated Core | Bootstrap, build, headless startup and shutdown | Complete |
+| P1 | CLI failures and shared checks | 3f2690a9, 4d40382c, full local gate | Complete |
+| P2 | Master level independent of retained source levels | 076e9de9 simulated interleaving and [7473defb hardware record](h16b0-development.md#2026-12-17--vm-proxy-master-brightness-check) | Verified for the recorded partitions |
+| P2 | Incomplete segment confirmation | 6a699cc7 simulated disconnect during both paint and relative level readback | Regression covered |
+| P2 | Distinguish reasons for a reconnect | 25a88718, four diagnostic cases | Await a matching real incident before changing retry behaviour |
+| Deferred | Persistent recovery and custom authoring | [Owner record](h16b0-development.md) | Separate scope and evidence required |
+
+### Next investigation
+
+The earlier debug message was shared by four paths. It cannot establish
+that the lamp stopped transmitting. At the next naturally occurring failure
+in the VM, capture the sanitised operation, first failed reuse condition,
+last complete A5 page and whether the client changed. Do not reproduce an
+outage by interrupting a real write. Start with the matching simulation.
+
+| Debug reason | Follow-up |
+| --- | --- |
+| `encryption_not_ready` | Check negotiation and subscription lifetime. |
+| `receive_timeout` | Compare last receive time and subscription start with the stale threshold. |
+| `incomplete_segments` | Check missing pages and the collection deadline in `_send_state_queries`. |
+| `incomplete_bulk` | Inspect bulk collection on profiles supporting that path. |
+
+For a focused VM check with local socket permission, run
+`.venv/bin/pytest tests/test_coordinator_segments.py tests/test_coordinator.py -k 'h16b0_interrupted or replaces_unusable_client' -q`.
+The simulated GATT writer exercises the real notification callbacks and
+disconnect handler. The connection factory is substituted. No claim is
+made about the radio, physical delivery or the reason for the original loss.
+
+Only use the authorised Bluetooth proxy from the isolated VM instance for
+a specific unanswered hardware question. Check current identity and state,
+plan restoration before writing and compare independent readback afterwards.
+Never reuse the earlier snapshot as a restoration target. Ask first about
+unknown writes, firmware changes or changes without reliable reversal.
 
 The owner reported 29/29 regular checks on 97242d1. Retain the fork-local
 designation and the guard against restoring unknown static intent.
@@ -67,8 +102,8 @@ critical decisions through chat. There is no unattended external notifier.
 1. Keep the master brightness incident open. Synthetic notifications
    reproduce interleaving with stable levels. They cannot establish why
    a connection became stale or whether a real lamp visibly changed.
-   For an interrupted paint, trace write confirmation across
-   the subscription change before altering reconciliation.
+   The disconnect simulation covers a lost client. A connected client
+   missing a page until its deadline is a separate failure case.
 2. Preserve the existing cold-start recovery refusal. Unknown intent
    after disconnect cannot be inferred from palette bytes. Additional
    firmware and custom authoring need independent evidence.
@@ -104,3 +139,16 @@ directories and uses software rendering without a display. With these
 settings, `make check` passed on 4c97107f. Python reported 10,075 passes
 and 79 skips with 89.57% coverage including branches. All 63 mobile
 WebKit tests passed. See `.build/vm-verified.log`. No assertions changed.
+
+## Latest verified source — 25a88718
+
+The four reconnect cases reproduced the misleading address-bearing log
+before the fix and passed afterwards. The same conditions run in the same
+order. Only the diagnostic changed. Both interrupted confirmation cases
+passed with one command, two page replies before disconnect and a full
+new palette after reconnect. No additional hardware writes were needed.
+
+`make check` passed locally. Python recorded 10,080 passes, 79 skips and
+89.57% coverage including branches. The 350 independent parser cases,
+375 frontend unit tests and 63 mobile WebKit cases passed. The local log
+is `.build/check-25a88718.log`. No release or publication was performed.
