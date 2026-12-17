@@ -1,13 +1,17 @@
-# Fork maintenance on feature/h16b0-support
+# Fork maintenance on dev/codex-h16b0
 
 Baseline 1538ea63. Keep all runs local. Critical decisions go to the
 operator in the active Codex chat. Never include identifiers or raw payloads.
 
 ## Resume here
 
-Use the original checkout on `feature/h16b0-support`. Check `git status -sb`
+Use the original checkout on `dev/codex-h16b0`. Check `git status -sb`
 and `git log -5 --oneline` before continuing. All work stays in the VM.
-No production Home Assistant, Mac access, push, external CI or release.
+Never access production Home Assistant or the Mac. Only fast-forward
+pushes to fhaala/ha-govee-led-ble on this development branch and unique
+non-latest prereleases of its verified tip are authorised. Keep master,
+feature/h16b0-support and upstream unchanged. Check workflow triggers
+before publication. Never dispatch external CI or make a regular release.
 Keep private proxy credentials, addresses and snapshots out of Git and logs.
 
 | Priority | Contract | Evidence | Status |
@@ -15,6 +19,7 @@ Keep private proxy credentials, addresses and snapshots out of Git and logs.
 | P0 | Locked tools, generated assets and isolated Core | Bootstrap, build, headless startup and shutdown | Complete |
 | P1 | CLI failures and shared checks | 3f2690a9, 4d40382c, full local gate | Complete |
 | P2 | Master level independent of retained source levels | 076e9de9 simulated interleaving and [7473defb hardware record](h16b0-development.md#2026-12-17--vm-proxy-master-brightness-check) | Verified for the recorded partitions |
+| P2 | Last A5 page missing while connected | Paint and level, including a late fifth page | No replay or false confirmation. New subscription must acquire all 17 positions. |
 | P2 | Incomplete segment confirmation | 6a699cc7 simulated disconnect during both paint and relative level readback | Regression covered |
 | P2 | Distinguish reasons for a reconnect | 25a88718, four diagnostic cases | Await a matching real incident before changing retry behaviour |
 | Deferred | Persistent recovery and custom authoring | [Owner record](h16b0-development.md) | Separate scope and evidence required |

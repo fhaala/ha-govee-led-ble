@@ -1226,11 +1226,13 @@ async def test_segment_preservation_baseline_is_first_write_boundary(
 
 
 @pytest.mark.parametrize("operation", ["paint", "brightness"])
-async def test_h16b0_interrupted_segment_confirmation(hass, monkeypatch, operation):
+@pytest.mark.parametrize("interruption", ["disconnect", "late_last_page"])
+async def test_h16b0_interrupted_segment_confirmation(hass, monkeypatch, virtual_clock, operation, interruption):
     coord = GoveeBLECoordinator(hass, "11:22:33:44:55:66", "H16B0", configuration_url=None)
     monkeypatch.setattr(coord, "_renew_foreground_lease", MagicMock())
     commands = []
     received_pages = []
+    requested_pages = []
 
     async def subscribe():
         client = MagicMock(
@@ -1255,9 +1257,12 @@ async def test_h16b0_interrupted_segment_confirmation(hass, monkeypatch, operati
             commands.append(packet)
         elif packet[:2] == b"\xaa\xa5":
             page = packet[2]
+            requested_pages.append(page)
+            if interruption == "late_last_page" and page == 5:
+                return
             emit(receive_old, page, 40, (255, 0, 38))
             received_pages.append(page)
-            if page == 2:
+            if interruption == "disconnect" and page == 2:
                 old.is_connected = False
                 coord._disconnected_callback(old)
 
@@ -1268,7 +1273,23 @@ async def test_h16b0_interrupted_segment_confirmation(hass, monkeypatch, operati
         else:
             await coord.async_set_segment_brightness([1], 40)
     assert len(commands) == 1
-    assert received_pages == [1, 2]
+    if interruption == "disconnect":
+        assert received_pages == [1, 2]
+    else:
+        assert received_pages == [1, 2, 3, 4]
+        assert requested_pages == [1, 2, 3, 4, 5]
+        # Paint also reconciles source colour, retiring the incomplete connection.
+        if operation == "paint":
+            old.disconnect.assert_awaited_once()
+            assert coord._client is None
+        else:
+            assert coord._client is old and coord._segment_query_incomplete
+        emit(receive_old, 5, 40, (255, 0, 38))
+        assert coord.segment_state_source != "observed"
+        if operation == "brightness":
+            assert coord._segment_query_incomplete
+            old.is_connected = False
+            coord._disconnected_callback(old)
     assert coord._client is None
     assert not coord._segment_groups_observed
     assert not coord._lock.locked()
