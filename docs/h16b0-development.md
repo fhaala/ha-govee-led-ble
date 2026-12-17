@@ -140,3 +140,21 @@ Owner approved returning to the regular model-support scope. Revert the runtime 
 ## Regular support candidate .13 hardware acceptance (2026-12-13)
 
 Owner reported 29/29 passed, no additional remarks, for installed prerelease 8.0.0-rc.77-h16b0.13 (97242d1; CI 49102621131, package artifact 16671188752). A 5/5 power, master brightness 20–80, RGB green, 2700/6500 K; B 6/6 independent RGB, 40/60% levels, both sources respond to master brightness, individual enable/disable, mixed CCT; C 7/7 Luminous, Torch, Separation, sensitivity 30 and 70, retained sensitivity across mode changes, Effect Off restores previous static state; D 5/5 Rainbow, Reading, Ocean, three unspecified additional scenes, Effect Off restoration; E 6/6 Luminous before full HA restart, current reported mode correctly displayed, explicit new static colour, master brightness and music selection after restart. Owner report only; no corresponding new raw debug log supplied. This is completion of the agreed regular hardware regression checklist, not exhaustive coverage of the 116 scenes, all transitions, other firmware or all BLE failure conditions. Known intermittent master-brightness/transport issues remain documented; persistent static history and custom effect authoring deferred. Cold-start Effect Off without a qualified static baseline is outside this acceptance. Next: review and isolate upstream-facing changes, do not submit or change upstream without approval.
+
+## 2026-12-17 — VM proxy master brightness check
+
+| Contract | Baseline and partition | Acceptance | Result |
+| --- | --- | --- | --- |
+| Master level during an existing native scene | Power on, both sources enabled, scene selector 16037, retained relative levels 40/60 | Read 100 → 80 → 100 independently with unchanged mode, flags and all 17 retained records | Passed once |
+
+An isolated Core process used the ESPHome API and Bleak ESPHome backend
+directly with the integration's V2 session and validated brightness builder.
+The proxy reported one H16B0 advertising Pact 1/3. The second connection
+rechecked the saved baseline before changing only master brightness.
+AA04 and AA07/08 agreed at each step. AA05 and all five A5 pages matched
+the saved values after restoration. The catalogue maps the selector to
+Mysterious. No scene body was read or written.
+
+This verifies BLE readback. It does not establish visible output, animation
+phase, HA entity dispatch, or resolution of the intermittent transport issue.
+No power, source, colour, scene or music change was requested.
