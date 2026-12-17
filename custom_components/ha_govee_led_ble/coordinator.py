@@ -1693,12 +1693,15 @@ class GoveeBLECoordinator(
         if self._connection_initializing:
             raise GoveeCryptoError("connection_setup_in_progress")
         if (client := self._client) is not None and client.is_connected:
-            if (
-                (self._encryption is None or self._encryption.ready)
-                and not self._receive_is_stale()
-                and not self._segment_query_incomplete
-                and not self._bulk_query_incomplete
-            ):
+            if self._encryption is not None and not self._encryption.ready:
+                reason = "encryption_not_ready"
+            elif self._receive_is_stale():
+                reason = "receive_timeout"
+            elif self._segment_query_incomplete:
+                reason = "incomplete_segments"
+            elif self._bulk_query_incomplete:
+                reason = "incomplete_bulk"
+            else:
                 if (
                     self._control_arbiter.current_task_intent is not ControlIntent.BACKGROUND
                     and self.profile.profile_identity_fields
@@ -1710,7 +1713,7 @@ class GoveeBLECoordinator(
                         raise GoveeTransportError("identity_subscription_changed")
                 self._renew_foreground_lease()
                 return client
-            _LOGGER.debug("Reconnecting stale notification stream for %s", self.address)
+            _LOGGER.debug("Reconnecting %s reason=%s", self.model, reason)
         # Cached identity remains presentation data; only current-connection confirmation is revoked.
         self._confirmed_identity_fields.clear()
         self._pact_identity.connection_pacts.clear()

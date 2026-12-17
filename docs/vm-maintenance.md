@@ -55,6 +55,7 @@ now reflects both stages without weakening any ownership check.
 | --- | --- | --- |
 | Master level across interrupted page sequence | Owner reported 20/80/20 with base only and both sources | Inject AA04 between A5 pages and check master, source levels and flags via light entities. This covers interleaving only, without disconnect or physical delivery. |
 | Disconnect after two A5 replies | H16B0 paint and relative level through simulated GATT | Reject incomplete confirmation, never replay the write, ignore old callbacks, publish only a complete new observation. |
+| Connected client cannot be reused | Encryption readiness, receive timeout, incomplete segment or bulk query | Record the first failed condition and model without a device address. Preserve replacement and cleanup. |
 
 Use `.build/check-vm` to capture a timestamped Make log and append the
 result to `.build/check-history`. A failure emits a terminal bell and

@@ -57,6 +57,7 @@ from custom_components.ha_govee_led_ble.generated_protocol_adapter import (
     build_segment_query,
 )
 from custom_components.ha_govee_led_ble.govee_encryption import GoveeCryptoError, GoveeTransportError
+from custom_components.ha_govee_led_ble.govee_encryption.session import GoveeEncryptionSession
 from custom_components.ha_govee_led_ble.h6102_capabilities import H6102InitialIdentity
 from custom_components.ha_govee_led_ble.light_commands import build_color_rgb
 from custom_components.ha_govee_led_ble.protocol_core import StatusReply
@@ -1638,16 +1639,30 @@ async def test_background_refresh_disconnects_replacement_connection(coord):
     assert coord._client is None
 
 
-async def test_ensure_connected_replaces_receive_stale_client(coord, virtual_clock):
+@pytest.mark.parametrize(
+    "reason", ["encryption_not_ready", "receive_timeout", "incomplete_segments", "incomplete_bulk"]
+)
+async def test_ensure_connected_replaces_unusable_client(coord, virtual_clock, caplog, reason):
     old = _c()
     new = _c(start_notify=AsyncMock(), write_gatt_char=AsyncMock(), disconnect=AsyncMock())
     coord._client = old
-    coord._notify_started_monotonic = virtual_clock.virtual_time() - RX_STALE_TIMEOUT - 1
+    if reason == "encryption_not_ready":
+        coord._encryption = GoveeEncryptionSession()
+    elif reason == "receive_timeout":
+        coord._notify_started_monotonic = virtual_clock.virtual_time() - RX_STALE_TIMEOUT - 1
+    elif reason == "incomplete_segments":
+        coord._segment_query_incomplete = True
+    else:
+        coord._bulk_query_incomplete = True
     with (
+        caplog.at_level(logging.DEBUG, logger=M),
         patch(f"{M}.async_resolve_ble_device", new_callable=AsyncMock, return_value=_resolution()),
         patch(f"{M}.establish_connection", return_value=new),
     ):
         assert await coord._ensure_connected() is new
+    messages = [record.getMessage() for record in caplog.records if record.getMessage().startswith("Reconnecting ")]
+    assert messages == [f"Reconnecting {coord.model} reason={reason}"]
+    assert coord.address not in messages[0]
     old.disconnect.assert_awaited_once()
     new.start_notify.assert_awaited_once()
     await coord.disconnect()
