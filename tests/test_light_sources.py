@@ -1214,3 +1214,38 @@ def test_h16b0_native_wake_is_revision_gated():
     assert device_profile("H16B0", 1, 3).source_enable_wakes_master
     assert not device_profile("H16B0", 1, 1).source_enable_wakes_master
     assert not device_profile("H607C", 1, 1).source_enable_wakes_master
+
+
+@pytest.mark.parametrize("flags", [0x05, 0x07])
+async def test_h16b0_master_readback_preserves_relative_source_levels(hass, flags):
+    """Master changes between A5 pages must preserve both retained source levels."""
+    coordinator = GoveeBLECoordinator(hass, "11:22:33:44:55:66", "H16B0", configuration_url=None)
+    coordinator.pact_type, coordinator.pact_code = 1, 3
+    coordinator._resolve_device_profile()
+    coordinator._notification_token = object()
+    coordinator._notify_started_monotonic = time.monotonic() - 1
+    coordinator._client = MagicMock(is_connected=True)
+    coordinator._observe_pact(1, 3)
+    master = GoveeBLELight(coordinator)
+    pole = GoveeBLESourceLight(coordinator, "pole")
+    base = GoveeBLESourceLight(coordinator, "base")
+
+    def observe(prefix):
+        coordinator._notify_callback(None, bytearray(frame(prefix)))
+
+    observe("aa0101")
+    observe(f"aa070864{flags:02x}")
+    observe("aa0414")
+    assert master.brightness == 51
+    for page in range(1, 6):
+        if page == 3:
+            observe("aa0450")
+        slot = "28ffae54" if page <= 2 else "3cfff9fb"
+        observe(f"aaa5{page:02x}" + slot * (1 if page == 5 else 4))
+    assert master.brightness == 204
+    assert (pole.brightness, base.brightness) == (102, 153)
+    observe("aa0414")
+    assert master.brightness == 51
+    assert (pole.brightness, base.brightness) == (102, 153)
+    assert pole.is_on is (flags == 0x07)
+    assert base.is_on is True
